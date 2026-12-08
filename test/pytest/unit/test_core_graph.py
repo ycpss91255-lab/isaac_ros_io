@@ -6,6 +6,7 @@ import sys
 from dataclasses import FrozenInstanceError, asdict, fields
 from importlib.util import find_spec
 from types import MappingProxyType, ModuleType
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,6 +19,7 @@ ARTICULATION_ROOT = f"{ROBOT}/Geometry/base_footprint/base_link"
 JOINT_SCOPE = f"{ROBOT}/Physics"
 GRAPH = "/IsaacRosIo/CoreGraph"
 LOGGER = "isaac_ros_io.core_graph"
+NEWTON_TENSORS = "isaacsim.physics.newton.tensors"
 WHEELS = ("wheel_left_joint", "wheel_right_joint")
 MODES = {WHEELS[1]: JointMode.VELOCITY, "caster": JointMode.PASSIVE, WHEELS[0]: JointMode.VELOCITY}
 NODE_TYPES = {
@@ -628,6 +630,64 @@ def test_startup_warnings_order(wheel_stage):
     assert "caster" in passive and "/joint_command" in passive
 
 
+@pytest.mark.parametrize(
+    ("engine", "enabled", "enable_result"),
+    [
+        ("newton", False, True),
+        ("newton", True, True),
+        ("physx", False, True),
+        (None, False, True),
+        ("newton", False, False),
+    ],
+    ids=["enable-newton", "already-enabled", "physx", "unknown-engine", "enable-failure"],
+)
+def test_setup_core_io_checks_newton_tensors(wheel_stage, engine, enabled, enable_result):
+    og = FakeOg()
+    manager = Mock()
+    manager.is_extension_enabled.return_value = enabled
+    get_extension_manager = Mock(return_value=manager)
+    engine_edit_counts = []
+
+    def physics_engine():
+        engine_edit_counts.append(len(og.Controller.edit_calls))
+        if engine is None:
+            raise RuntimeError("Engine unavailable")
+        return engine
+
+    def enable_extension(name, enable):
+        assert og.Controller.edit_calls == []
+        return enable_result
+
+    manager.set_extension_enabled_immediate.side_effect = enable_extension
+    kwargs = dict(
+        og=og, make_target=lambda path: [path], physics_engine=physics_engine,
+        get_extension_manager=get_extension_manager,
+    )
+    if enable_result:
+        core_graph.setup_core_io(wheel_stage, ROBOT, {}, **kwargs)
+        assert len(og.Controller.edit_calls) == 1
+    else:
+        with pytest.raises(
+            RuntimeError,
+            match=r"^Failed to enable required Newton extension isaacsim\.physics\.newton\.tensors$",
+        ):
+            core_graph.setup_core_io(wheel_stage, ROBOT, {}, **kwargs)
+        assert og.Controller.edit_calls == []
+
+    assert engine_edit_counts == [0]
+    if engine == "newton":
+        get_extension_manager.assert_called_once_with()
+        manager.is_extension_enabled.assert_called_once_with(NEWTON_TENSORS)
+    else:
+        get_extension_manager.assert_not_called()
+        manager.is_extension_enabled.assert_not_called()
+
+    if engine == "newton" and not enabled:
+        manager.set_extension_enabled_immediate.assert_called_once_with(NEWTON_TENSORS, True)
+    else:
+        manager.set_extension_enabled_immediate.assert_not_called()
+
+
 @pytest.mark.parametrize("use_default", [False, True], ids=["injected", "default"])
 def test_setup_core_io_applies_graph_and_logs_warnings(wheel_stage, monkeypatch, caplog, use_default):
     calls = []
@@ -655,14 +715,19 @@ def test_setup_core_io_applies_graph_and_logs_warnings(wheel_stage, monkeypatch,
         return "newton"
 
     og = FakeOg()
+    manager = Mock()
+    manager.is_extension_enabled.return_value = True
+    get_extension_manager = Mock(return_value=manager)
     logger = logging.getLogger(LOGGER + ".test")
     with caplog.at_level(logging.INFO, logger=logger.name):
         core = core_graph.setup_core_io(
             wheel_stage, ROBOT, {}, og=og, make_target=lambda path: ["T:" + path],
             logger=logger, physics_engine=None if use_default else injected_engine,
+            get_extension_manager=get_extension_manager,
         )
 
     assert calls == (["default engine"] if use_default else ["injected engine"])
+    manager.is_extension_enabled.assert_called_once_with(NEWTON_TENSORS)
     assert isinstance(core, core_graph.CoreIo)
     assert {field.name for field in fields(core)} == {"spec", "warnings"}
     assert not hasattr(core, "relay")

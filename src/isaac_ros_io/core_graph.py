@@ -18,6 +18,8 @@ only /clock and /joint_states via publish_every_n_steps.
 IsaacReadSimulationTime stamps both topics with simulation time.
 IsaacReadJointState supplies stageMetersPerUnit to ROS2PublishJointState,
 which publishes prismatic positions and velocities in SI.
+With Newton active at attach, setup enables isaacsim.physics.newton.tensors
+before installing the graph so IsaacReadJointState can access the Newton backend.
 
 Drivers must send only the command field matching each joint's USD drive
 mode and skip passive joints. IsaacArticulationController documents
@@ -310,6 +312,14 @@ def _active_physics_engine() -> str:
     return SimulationManager.get_active_physics_engine()
 
 
+def _resolve_physics_engine(physics_engine) -> str | None:
+    get_engine = _active_physics_engine if physics_engine is None else physics_engine
+    try:
+        return get_engine()
+    except Exception:
+        return None
+
+
 def startup_warnings(
     stage, robot_prim, modes: Mapping[str, JointMode], *, physics_engine=None
 ) -> tuple[str, ...]:
@@ -332,11 +342,7 @@ def startup_warnings(
                 "/joint_states is published in SI."
             )
 
-    get_engine = _active_physics_engine if physics_engine is None else physics_engine
-    try:
-        engine = get_engine()
-    except Exception:
-        engine = None
+    engine = _resolve_physics_engine(physics_engine)
     if engine == "newton":
         limits = velocity_limits(stage, robot_prim)
         if limits:
@@ -363,7 +369,8 @@ class CoreIo:
 
 
 def setup_core_io(
-    stage, robot_prim, config, *, og=None, make_target=None, logger=None, physics_engine=None
+    stage, robot_prim, config, *, og=None, make_target=None, logger=None,
+    physics_engine=None, get_extension_manager=None,
 ) -> CoreIo:
     """Read the USD articulation, install the graph, and log startup warnings."""
 
@@ -371,11 +378,24 @@ def setup_core_io(
     articulation_root = find_articulation_root(stage, robot_prim)
     modes = joint_modes(stage, robot_prim)
     spec = build_core_graph_spec(robot_prim, modes, cfg, articulation_root=articulation_root)
+    engine = _resolve_physics_engine(physics_engine)
+    if engine == "newton":
+        if get_extension_manager is None:
+            import omni.kit.app
+
+            get_extension_manager = omni.kit.app.get_app().get_extension_manager
+        manager = get_extension_manager()
+        ext = "isaacsim.physics.newton.tensors"
+        if not manager.is_extension_enabled(ext) and not manager.set_extension_enabled_immediate(
+            ext, True
+        ):
+            raise RuntimeError(f"Failed to enable required Newton extension {ext}")
+
     if og is None:
         import omni.graph.core as og
 
     apply_graph(spec, og, make_target=make_target)
-    warnings = startup_warnings(stage, robot_prim, modes, physics_engine=physics_engine)
+    warnings = startup_warnings(stage, robot_prim, modes, physics_engine=lambda: engine)
     logger = _LOGGER if logger is None else logger
     for warning in warnings:
         logger.warning(warning)

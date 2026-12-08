@@ -5,8 +5,14 @@ matching depth RenderProduct outside /Render are depth cameras, OmniLidar
 prims use the generic LiDAR core API and emitter elevations, and
 IsaacImuSensor prims are IMUs. USD stores no RGB camera resolution, so the
 caller supplies the width and the aperture ratio determines the height.
-Camera and IMU rates are not stored in USD. A rate_hz of None means publish
-on every playback tick.
+Camera and IMU publishers use every playback tick by default. The optional
+publish_hz setting requests a rate using camera frame skipping or IMU trigger
+selection and gating. LiDAR rate_hz records USD scanRateBaseHz for information
+only. The RTX LiDAR owns its publish rate.
+
+The camera helpers use frameSkipCount, deprecated in Isaac Sim 6.2. The
+replacement omni:sensor:tickRate requires editing the USD prim and can still
+allow the writer to republish stale frames at the original topic rate.
 
 Every publisher uses RELIABLE QoS by default, which matches both reliable
 and best-effort subscribers. Topics follow
@@ -29,6 +35,8 @@ if TYPE_CHECKING:
 
 
 TICK = "omni.graph.action.OnPlaybackTick"
+PHYSICS_STEP = "isaacsim.core.nodes.OnPhysicsStep"
+SIMULATION_GATE = "isaacsim.core.nodes.IsaacSimulationGate"
 CONTEXT = "isaacsim.ros2.bridge.ROS2Context"
 RENDER_PRODUCT = "isaacsim.core.nodes.IsaacCreateRenderProduct"
 RUN_ONCE = "isaacsim.core.nodes.OgnIsaacRunOneSimulationFrame"
@@ -81,7 +89,7 @@ RELIABLE_QOS = QosProfile()
 
 @dataclass(frozen=True)
 class SensorPrim:
-    """Sensor metadata discovered from a USD prim."""
+    """Sensor metadata from USD, with informational LiDAR rate_hz."""
 
     path: str
     name: str
@@ -94,7 +102,7 @@ class SensorPrim:
 
 @dataclass(frozen=True)
 class PublishSpec:
-    """ROS 2 publication settings for a discovered sensor."""
+    """ROS 2 publication settings, with informational LiDAR rate_hz."""
 
     prim_path: str
     name: str
@@ -110,6 +118,19 @@ class PublishSpec:
     encoding: str | None = None
     render_product: str | None = None
     helper_type: str | None = None
+    trigger: str = "playback_tick"
+    step: int = 1
+    publish_hz: float | None = None
+
+
+@dataclass(frozen=True)
+class RatePlan:
+    """Trigger and tick interval for a requested publish rate."""
+
+    trigger: str
+    step: int
+    achieved_hz: float | None
+    warning: str | None
 
 
 _CAMERAS = (SensorKind.CAMERA, SensorKind.DEPTH_CAMERA)
@@ -122,6 +143,37 @@ _PUBLISH_SETTINGS = {
     SensorKind.IMU: ("data", "Imu", None, None),
 }
 _GRAPH_ROOT = "/World/isaac_ros_io/sensors"
+
+
+def plan_rate(
+    kind: SensorKind, rate_hz: float | None, *, render_hz: float, physics_hz: float
+) -> RatePlan:
+    """Choose a trigger and estimate the rate from its integer tick interval."""
+    if rate_hz is None:
+        return RatePlan("playback_tick", 1, None, None)
+    kind = SensorKind(kind)
+    if kind in _LIDARS:
+        raise ValueError("The RTX LiDAR owns its publish rate")
+
+    trigger = "playback_tick"
+    source_hz = render_hz
+    limit = None
+    if kind == SensorKind.IMU and rate_hz > render_hz:
+        trigger = "physics_step"
+        source_hz = physics_hz
+        if physics_hz < rate_hz:
+            limit = "physics rate must be at least the requested rate"
+    elif kind in _CAMERAS and rate_hz > render_hz:
+        limit = "camera publish rate cannot exceed the render rate"
+
+    step = max(1, round(source_hz / rate_hz))
+    achieved_hz = source_hz / step
+    warning = None
+    if limit or abs(achieved_hz - rate_hz) / rate_hz > 0.05:
+        warning = f"{kind.value} requested {rate_hz:g} Hz, estimated {achieved_hz:g} Hz"
+        if limit:
+            warning += f" ({limit})"
+    return RatePlan(trigger, step, achieved_hz, warning)
 
 
 def _has_authored_api(prim: "Usd.Prim", schema: str) -> bool:
@@ -278,6 +330,11 @@ def graph_edits(
         ])
         if spec.kind == SensorKind.DEPTH_CAMERA:
             values.append(("RenderProduct.inputs:renderProductPrim", spec.render_product))
+        if spec.step > 1:
+            values.extend([
+                ("ImagePublish.inputs:frameSkipCount", spec.step - 1),
+                ("CameraInfoPublish.inputs:frameSkipCount", spec.step - 1),
+            ])
         connects.append((tick, "RenderProduct.inputs:execIn"))
         publishers = [("ImagePublish", spec.topic), ("CameraInfoPublish", spec.info_topic)]
     elif spec.kind in _LIDARS:
@@ -293,6 +350,14 @@ def graph_edits(
         ])
         publishers = [("LidarPublish", spec.topic)]
     else:
+        if spec.trigger == "physics_step":
+            nodes[0] = ("OnPhysicsStep", PHYSICS_STEP)
+            tick = "OnPhysicsStep.outputs:step"
+        if spec.step > 1:
+            nodes.append(("Gate", SIMULATION_GATE))
+            values.append(("Gate.inputs:step", spec.step))
+            connects.append((tick, "Gate.inputs:execIn"))
+            tick = "Gate.outputs:execOut"
         nodes.extend([("ReadSimTime", READ_SIM_TIME), ("ReadIMU", READ_IMU), ("ImuPublish", PUBLISH_IMU)])
         values.extend([
             ("ReadSimTime.inputs:resetOnStop", True),
@@ -344,8 +409,14 @@ def apply_specs(
         path = f"{graph_root.rstrip('/')}/{spec.name}"
         nodes, values, connects = graph_edits(spec)
         keys = og.Controller.Keys
+        stages = og.GraphPipelineStage
+        pipeline_stage = (
+            stages.GRAPH_PIPELINE_STAGE_ONDEMAND
+            if spec.trigger == "physics_step"
+            else stages.GRAPH_PIPELINE_STAGE_SIMULATION
+        )
         graph = og.Controller.edit(
-            {"graph_path": path, "evaluator_name": "execution"},
+            {"graph_path": path, "evaluator_name": "execution", "pipeline_stage": pipeline_stage},
             {keys.CREATE_NODES: nodes, keys.SET_VALUES: values, keys.CONNECT: connects},
         )[0]
         og.Controller.evaluate_sync(graph)

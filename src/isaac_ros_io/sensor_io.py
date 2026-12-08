@@ -5,12 +5,17 @@ accepts enabled (True by default), namespace (empty by default), topics
 (absolute ROS 2 topic overrides keyed by sensor name), graph_root (defaults
 to /World/isaac_ros_io/sensors), and default_width (defaults to 1280 pixels
 for RGB cameras). Sensor topics must not collide with core I/O topics.
-An empty discovery is only logged at INFO.
+The optional rates mapping sets camera and IMU publish rates in Hz by sensor
+name or kind (camera, depth_camera, imu), with names taking precedence.
+Optional render_hz and physics_hz override live rates used for planning.
+RTX LiDAR owns its publish rate. The USD scanRateBaseHz is informational.
+An empty discovery with valid rate keys is logged at INFO.
 """
 
 import logging
+import math
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import Any
@@ -20,6 +25,17 @@ from isaac_ros_io import sensors
 _LOGGER = logging.getLogger(__name__)
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _ABSOLUTE_TOPIC = re.compile(r"(?:/[A-Za-z_][A-Za-z0-9_]*)+")
+_LIDAR_KINDS = (sensors.SensorKind.LIDAR_2D, sensors.SensorKind.LIDAR_3D)
+
+
+def _validate_hz(value: Any, label: str) -> None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or value <= 0
+        or not math.isfinite(value)
+    ):
+        raise ValueError(f"{label} must be a positive finite number: {value!r}")
 
 
 @dataclass(frozen=True)
@@ -31,6 +47,9 @@ class SensorIoConfig:
     topics: Mapping[str, str] = field(default_factory=dict)
     graph_root: str = "/World/isaac_ros_io/sensors"
     default_width: int = 1280
+    rates: Mapping[str, float] = field(default_factory=dict)
+    render_hz: float | None = None
+    physics_hz: float | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -61,6 +80,21 @@ class SensorIoConfig:
             if not isinstance(topic, str) or not _ABSOLUTE_TOPIC.fullmatch(topic):
                 raise ValueError(f"Invalid absolute topic for sensor {name!r}: {topic!r}")
         object.__setattr__(self, "topics", MappingProxyType(topics))
+
+        if not isinstance(self.rates, Mapping):
+            raise TypeError("sensors.rates must be a mapping")
+        rates = dict(self.rates)
+        for name, rate in rates.items():
+            if not isinstance(name, str) or not _IDENTIFIER.fullmatch(name):
+                raise ValueError(f"Invalid sensor name in sensors.rates: {name!r}")
+            if name in _LIDAR_KINDS:
+                raise ValueError(f"The RTX LiDAR owns its publish rate: {name!r}")
+            _validate_hz(rate, f"sensors.rates[{name!r}]")
+        object.__setattr__(self, "rates", MappingProxyType(rates))
+        for name in ("render_hz", "physics_hz"):
+            rate = getattr(self, name)
+            if rate is not None:
+                _validate_hz(rate, f"sensors.{name}")
 
 
 def parse_sensor_config(config: Mapping[str, Any]) -> SensorIoConfig:
@@ -116,6 +150,32 @@ def apply_topic_overrides(
     return result
 
 
+def _live_render_hz() -> float:
+    from isaacsim.core.rendering_manager import RenderingManager
+
+    return 1 / RenderingManager.get_dt()
+
+
+def _live_physics_hz() -> float:
+    from isaacsim.core.simulation_manager import SimulationManager
+
+    return 1 / SimulationManager.get_physics_dt()
+
+
+def _resolve_source_hz(
+    configured: float | None, provider: Callable[[], float], source: str, logger: logging.Logger
+) -> float:
+    if configured is not None:
+        return configured
+    try:
+        rate = provider()
+        _validate_hz(rate, source)
+    except Exception as exc:
+        logger.warning("Could not query %s rate, falling back to 60.0 Hz (%s)", source, exc)
+        return 60.0
+    return rate
+
+
 def setup_sensor_io(
     stage: Any,
     robot_prim: str,
@@ -124,6 +184,8 @@ def setup_sensor_io(
     og: Any = None,
     logger: logging.Logger | None = None,
     reserved_topics: Iterable[str] = (),
+    render_hz: Callable[[], float] | None = None,
+    physics_hz: Callable[[], float] | None = None,
 ) -> list[sensors.PublishSpec]:
     """Discover sensors and apply their publisher specs to OmniGraph."""
     if logger is None:
@@ -133,12 +195,40 @@ def setup_sensor_io(
         return []
 
     found = sensors.discover_sensors(stage, robot_prim, default_width=config.default_width)
+    if config.rates:
+        known_keys = {sensor.name for sensor in found} | set(sensors.SensorKind)
+        for key in config.rates:
+            if key not in known_keys:
+                raise ValueError(f"Rate override for unknown sensor {key!r}")
+        for sensor in found:
+            if sensor.name in config.rates and sensor.kind in _LIDAR_KINDS:
+                raise ValueError(f"The RTX LiDAR owns its publish rate: {sensor.name!r}")
     if not found:
         logger.info("No sensors found under %s", robot_prim)
         return []
 
     specs = sensors.build_specs(found, namespace=config.namespace)
     specs = apply_topic_overrides(specs, config.topics, reserved_topics=reserved_topics)
+    if config.rates:
+        render = _resolve_source_hz(
+            config.render_hz, _live_render_hz if render_hz is None else render_hz, "render", logger
+        )
+        physics = _resolve_source_hz(
+            config.physics_hz, _live_physics_hz if physics_hz is None else physics_hz,
+            "physics", logger,
+        )
+        for index, spec in enumerate(specs):
+            rate = config.rates.get(spec.name, config.rates.get(spec.kind))
+            if rate is None:
+                continue
+            plan = sensors.plan_rate(spec.kind, rate, render_hz=render, physics_hz=physics)
+            specs[index] = replace(spec, trigger=plan.trigger, step=plan.step, publish_hz=rate)
+            if plan.warning:
+                logger.warning("Sensor %s: %s", spec.prim_path, plan.warning)
+            logger.info(
+                "Sensor %s publish rate: requested %g Hz, estimated %g Hz (%s, step %d)",
+                spec.prim_path, rate, plan.achieved_hz, plan.trigger, plan.step,
+            )
     if og is None:
         import omni.graph.core as og
 

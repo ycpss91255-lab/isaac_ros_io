@@ -94,16 +94,21 @@ the Python import path. pytest-cov reports missing lines for
 |------|-------------|
 | `test_import_does_not_load_simulator_dependencies` | Importing the module leaves simulator and ROS dependencies unloaded |
 | `test_qos_profile_json` | QoS settings serialize to the bridge's JSON format |
+| `test_plan_rate_defaults_to_every_playback_tick` | Every sensor kind defaults to playback tick with no requested rate |
+| `test_plan_rate_selects_trigger_and_step` | Plans camera and IMU tick intervals, selects the IMU trigger, and accepts exactly 5% rate error |
+| `test_plan_rate_warns_when_requested_rate_cannot_be_met` | Warns about render or physics limits and rate errors above 5% |
+| `test_plan_rate_rejects_lidar_publish_rate` | Both RTX LiDAR kinds reject requested publish rates |
 | `test_topic_names` | Sensor kinds produce the expected topic suffixes under normalized namespaces |
 | `test_build_specs` | Each kind produces the expected ROS message, topics, and helper settings |
 | `test_build_specs_preserves_input_order_and_propagates_custom_qos` | Specs retain sensor order and use the supplied QoS profile |
 | `test_build_specs_rejects_duplicate_topic_or_frame_id` | Duplicate topics or frames raise an error that identifies both prims |
 | `test_build_specs_rejects_invalid_name` | Invalid sensor identifiers raise an error |
 | `test_graph_node_type_constants` | Node type constants match the Isaac Sim node IDs |
-| `test_camera_graph_edits` | RGB and depth graphs configure image and camera info publishers and reuse the authored depth product |
-| `test_lidar_graph_edits` | LiDAR graphs configure scan or point cloud output and create the render product once |
+| `test_camera_graph_edits` | RGB and depth graphs configure image and camera info publishers, reuse the authored depth product, and set frame skip counts on both helpers when needed |
+| `test_lidar_graph_edits` | LiDAR graphs configure scan or point cloud output and create the render product once regardless of the informational scan rate |
 | `test_imu_graph_edits` | The IMU graph connects motion readings and simulation time to the publisher and leaves the deprecated `readGravity` input unset |
-| `test_apply_specs_edits_and_evaluates_each_graph_in_order` | Each graph is created and evaluated in spec order |
+| `test_rated_imu_graph_edits` | Rated IMU graphs connect playback or physics triggers directly or through a gate |
+| `test_apply_specs_edits_and_evaluates_each_graph_in_order` | Graphs are created and evaluated in spec order with SIMULATION or ONDEMAND selected by the trigger |
 | `test_apply_specs_strips_trailing_slash_from_graph_root` | A trailing slash on the root does not duplicate the graph path separator |
 | `test_apply_specs_rejects_relative_graph_root` | Relative graph roots raise an error |
 | `test_apply_specs_empty_input_makes_no_controller_calls` | Empty input returns no graph paths and makes no controller calls |
@@ -128,7 +133,11 @@ the Python import path. pytest-cov reports missing lines for
 | Test | Description |
 | --- | --- |
 | `test_parse_sensor_config_defaults` | Missing, null, and empty sensor sections use the defaults |
-| `test_parse_sensor_config_accepts_read_only_overrides` | Read-only sensor and topic mappings accept overrides for every field |
+| `test_parse_sensor_config_accepts_read_only_overrides` | Read-only sensor and topic mappings accept publisher overrides |
+| `test_parse_sensor_config_accepts_and_copies_rates` | Name and kind rates are copied to a read-only mapping and source overrides are retained |
+| `test_parse_sensor_config_rejects_invalid_hz` | Publish and source rates reject booleans, nonfinite and nonpositive numbers, and strings |
+| `test_parse_sensor_config_rejects_invalid_rate_mapping` | Rate overrides require a mapping with identifier keys and concrete rates |
+| `test_parse_sensor_config_rejects_lidar_kind_rate` | Both LiDAR kind keys are rejected with an explanation that RTX controls the rate |
 | `test_parse_sensor_config_rejects_non_mapping` | A non-mapping sensor section raises a type error mentioning sensors |
 | `test_parse_sensor_config_names_unknown_key` | An unknown option raises a value error naming the key |
 | `test_parse_sensor_config_rejects_invalid_fields` | Invalid enabled flags, namespaces, prim paths, and widths raise value errors |
@@ -145,4 +154,9 @@ the Python import path. pytest-cov reports missing lines for
 | `test_setup_sensor_io_disabled_skips_discovery` | Disabled setup logs at INFO and returns an empty list without discovery |
 | `test_setup_sensor_io_logs_empty_discovery_without_applying` | Empty discovery logs the robot prim at INFO and skips graph creation even with topic overrides |
 | `test_setup_sensor_io_applies_overrides_and_uses_supplied_logger` | Setup forwards discovery and graph options, applies overridden specs, and logs the publisher count and topics through the supplied logger |
+| `test_setup_sensor_io_rejects_invalid_rate_overrides` | Unknown names and LiDAR name overrides are rejected before graph creation |
+| `test_setup_sensor_io_resolves_rates_and_logs_plan` | Name overrides take precedence over kind rates, injected providers supply live rates, and plans are logged at INFO |
+| `test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning` | Configured source rates bypass providers and an unattainable publish rate produces a warning |
+| `test_setup_sensor_io_warns_and_falls_back_to_60_hz` | Failed or nonpositive render and physics queries log the fallback and use 60 Hz |
+| `test_setup_sensor_io_without_rates_skips_rate_providers` | Default specs are applied without querying source frequencies |
 | `test_import_does_not_load_simulator_dependencies` | Importing `sensor_io` leaves simulator and ROS dependencies unloaded |

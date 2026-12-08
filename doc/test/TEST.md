@@ -48,9 +48,13 @@ the Python import path. pytest-cov reports missing lines for
 | `test_attach_signature` | Entry point takes three required positional-or-keyword arguments |
 | `test_attach_returns_none_and_logs_at_info` | Valid arguments produce an INFO log record and return `None` |
 | `test_attach_accepts_non_dict_mapping` | Config accepts a read-only mapping |
-| `test_attach_calls_setup_once_and_retains_core_io` | Calls setup once with the original arguments, retains its result, and returns `None` |
-| `test_attach_rejects_invalid_arguments` | Invalid arguments raise the expected exception and identify the offending argument or key before calling core I/O setup |
-| `test_import_does_not_load_host_or_runtime_modules` | Importing the package, `core_graph`, and `drive_mode` leaves `omni`, `pxr`, `rclpy`, `isaac_devkit`, and `usdrt` unloaded |
+| `test_attach_calls_setup_once_and_retains_core_io` | Calls core setup once with the original arguments, retains its result, and returns `None` |
+| `test_attach_rejects_invalid_arguments` | Invalid arguments raise the expected exception and identify the offending argument or key before either setup call |
+| `test_attach_parses_sensors_then_sets_up_core_and_sensors` | Parses sensor options before core setup, forwards the same stage and robot prim to sensor setup, and retains the sensor specs |
+| `test_attach_rejects_invalid_sensors_before_setup` | An unknown sensor option or a non-mapping sensors value raises before either setup call |
+| `test_attach_passes_disabled_sensor_config_to_setup` | Sensor setup receives the parsed disabled flag after core setup |
+| `test_attach_skips_sensor_setup_if_core_setup_raises` | A core setup failure propagates before sensor setup runs |
+| `test_import_does_not_load_host_or_runtime_modules` | Importing the package, `core_graph`, `drive_mode`, and `sensor_io` leaves `omni`, `pxr`, `isaacsim`, `rclpy`, `isaac_devkit`, and `usdrt` unloaded |
 
 ### test/pytest/unit/test_core_graph.py
 
@@ -119,3 +123,24 @@ the Python import path. pytest-cov reports missing lines for
 | `test_discover_sensors_rejects_nonpositive_aperture` | Nonpositive RGB camera apertures raise an error |
 | `test_discover_sensors_rejects_invalid_default_width` | Nonpositive widths, booleans, and floats raise an error |
 | `test_setup_sensor_publishers` | The setup workflow forwards discovery, namespace, graph root, and QoS options |
+
+### test/pytest/unit/test_sensor_io.py
+
+| Test | Description |
+| --- | --- |
+| `test_parse_sensor_config_defaults` | Missing, null, and empty sensor sections use the defaults |
+| `test_parse_sensor_config_accepts_read_only_overrides` | Read-only sensor and topic mappings accept overrides for every field |
+| `test_parse_sensor_config_rejects_non_mapping` | A non-mapping sensor section raises a type error mentioning sensors |
+| `test_parse_sensor_config_names_unknown_key` | An unknown option raises a value error naming the key |
+| `test_parse_sensor_config_rejects_invalid_fields` | Invalid enabled flags, namespaces, prim paths, and widths raise value errors |
+| `test_parse_sensor_config_rejects_non_mapping_topics` | Topic overrides must be a mapping |
+| `test_parse_sensor_config_rejects_invalid_sensor_names` | Topic override keys must be sensor identifiers |
+| `test_parse_sensor_config_names_sensor_with_invalid_topic` | An invalid ROS topic raises a value error naming the sensor |
+| `test_sensor_io_config_is_frozen` | Assigning to a config field raises a frozen-instance error |
+| `test_apply_topic_overrides_preserves_order_and_derives_camera_info` | Camera overrides derive sibling camera-info topics, IMU overrides change only the data topic, and untouched specs retain their position and contents |
+| `test_apply_topic_overrides_rejects_unknown_sensor` | An unmatched override raises a value error naming the sensor |
+| `test_apply_topic_overrides_rejects_duplicate_topics` | Topic collisions involving data or camera-info publishers raise a value error naming the duplicate |
+| `test_setup_sensor_io_disabled_skips_discovery` | Disabled setup logs at INFO and returns an empty list without discovery |
+| `test_setup_sensor_io_logs_empty_discovery_without_applying` | Empty discovery logs the robot prim at INFO and skips graph creation even with topic overrides |
+| `test_setup_sensor_io_applies_overrides_and_uses_supplied_logger` | Setup forwards discovery and graph options, applies overridden specs, and logs the publisher count and topics through the supplied logger |
+| `test_import_does_not_load_simulator_dependencies` | Importing `sensor_io` leaves simulator and ROS dependencies unloaded |

@@ -11,6 +11,7 @@
 - Added `isaac_ros_io.drive_mode` to classify joint control modes (position/velocity/effort/passive) from USD `DriveAPI` gains (#24).
 - Added `isaac_ros_io.core_graph`. The `attach` entry point now builds the `/clock`, `/joint_states` and `/joint_command` OmniGraph from USD drive modes, with `core_io` config overrides and velocity commands clamped to `physxJoint:maxJointVelocity` with a warning (#25).
 - Added `isaac_ros_io.sensors` to discover Camera / RTX LiDAR / IMU prims under the robot prim and build ROS 2 publish specs and OmniGraph publishers (`Image` + `CameraInfo` with RELIABLE QoS, `LaserScan` / `PointCloud2`, `Imu`) (#26).
+- The `attach` entry point now sets up sensor publishers from `isaac_ros_io.sensors` after the core I/O graph. The `sensors` config can disable publishers or override the namespace, topics, graph root, and default camera width. Unknown config keys are rejected, and a robot without sensors is only logged (#28).
 
 ### Changed
 - Consolidated CI into `main.yaml` with a single required `ci-rollup` check and a `merge_group` trigger. Enabled `free_disk_space` and `disable_cache` for the Isaac Sim build (#22).

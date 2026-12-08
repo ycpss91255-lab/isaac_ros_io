@@ -8,16 +8,18 @@ __all__ = ["attach"]
 
 _LOGGER = logging.getLogger(__name__)
 _core_io = None
+_sensor_specs = None
 
 
 def attach(stage: Any, robot_prim: str, config: Mapping[str, Any]) -> None:
-    """Validate the plugin arguments and set up core ROS I/O.
+    """Validate the plugin arguments and set up core and sensor ROS I/O.
 
     The isaac host calls this once before play via
     `ISAAC_IO_PLUGIN=isaac_ros_io:attach`. The host passes config as an
     mapping containing usd_path (an absolute path) and robot_prim
     (a prim path). The optional config["core_io"] mapping overrides
-    the core graph settings.
+    the core graph settings. The optional config["sensors"] mapping controls
+    the sensor publishers set up after the core graph.
     """
     if stage is None:
         raise ValueError("isaac_ros_io.attach: stage must not be None")
@@ -37,7 +39,9 @@ def attach(stage: Any, robot_prim: str, config: Mapping[str, Any]) -> None:
         config["usd_path"],
     )
 
-    from isaac_ros_io import core_graph
+    from isaac_ros_io import core_graph, sensor_io
 
-    global _core_io
+    global _core_io, _sensor_specs
+    sensor_cfg = sensor_io.parse_sensor_config(config)
     _core_io = core_graph.setup_core_io(stage, robot_prim, config)
+    _sensor_specs = sensor_io.setup_sensor_io(stage, robot_prim, sensor_cfg)

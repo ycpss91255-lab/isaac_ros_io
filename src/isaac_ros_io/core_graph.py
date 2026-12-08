@@ -1,11 +1,15 @@
 """Build the core ROS 2 OmniGraph using Isaac Sim's built-in command wiring.
 
+The robot prim defines the subtree for joint discovery and startup warnings.
+The controller's robotPath and the joint reader target the articulation root
+on or below that prim.
+
 As in Isaac Sim's own graphs, the trigger runs ROS2SubscribeJointState and
 IsaacArticulationController directly. The subscriber connects jointNames,
-positionCommand, velocityCommand, and effortCommand to the controller,
-whose robotPath points to the articulation. Commands pass through unchanged
-on every trigger step. The controller leaves targets unchanged for NaN
-entries, and empty arrays before the first message apply no command.
+positionCommand, velocityCommand, and effortCommand to the controller.
+Commands pass through unchanged on every trigger step. The controller
+leaves targets unchanged for NaN entries, and empty arrays before the first
+message apply no command.
 
 The default OnPhysicsStep trigger uses an on-demand graph (isaac#417).
 Physics-step execution and a queue size of one favor fresh samples
@@ -14,6 +18,8 @@ only /clock and /joint_states via publish_every_n_steps.
 IsaacReadSimulationTime stamps both topics with simulation time.
 IsaacReadJointState supplies stageMetersPerUnit to ROS2PublishJointState,
 which publishes prismatic positions and velocities in SI.
+With Newton active at attach, setup enables isaacsim.physics.newton.tensors
+before installing the graph so IsaacReadJointState can access the Newton backend.
 
 Drivers must send only the command field matching each joint's USD drive
 mode and skip passive joints. IsaacArticulationController documents
@@ -137,11 +143,18 @@ class GraphSpec:
 
 
 def build_core_graph_spec(
-    robot_prim: str, modes: Mapping[str, JointMode], cfg: CoreIoConfig
+    robot_prim: str,
+    modes: Mapping[str, JointMode],
+    cfg: CoreIoConfig,
+    *,
+    articulation_root: str | None = None,
 ) -> GraphSpec:
     """Build the graph description from settings and classified joints."""
 
     _validate_prim_path(robot_prim, "robot_prim")
+    if articulation_root is None:
+        articulation_root = robot_prim
+    _validate_prim_path(articulation_root, "articulation_root")
     command_joints = tuple(sorted(name for name, mode in modes.items() if mode != JointMode.PASSIVE))
     physics_step = cfg.trigger == "physics_step"
     exec_source = "tick.outputs:step" if physics_step else "tick.outputs:tick"
@@ -187,7 +200,7 @@ def build_core_graph_spec(
             (f"joint_command.outputs:{name}", f"articulation.inputs:{name}")
             for name in ("jointNames", "positionCommand", "velocityCommand", "effortCommand")
         )
-        values.append(("articulation.inputs:robotPath", robot_prim))
+        values.append(("articulation.inputs:robotPath", articulation_root))
     for node, topic in topics.items():
         nodes.append((node, NODE_TYPES[node]))
         connections.append(("context.outputs:context", f"{node}.inputs:context"))
@@ -201,7 +214,7 @@ def build_core_graph_spec(
         pipeline_stage="on_demand" if physics_step else "simulation",
         nodes=tuple(nodes),
         values=tuple(values),
-        targets=(("read_joints.inputs:prim", robot_prim),),
+        targets=(("read_joints.inputs:prim", articulation_root),),
         connections=tuple(connections),
         command_joints=command_joints,
     )
@@ -237,6 +250,31 @@ def apply_graph(spec: GraphSpec, og, *, make_target=None):
             keys.CONNECT: list(spec.connections),
         },
     )
+
+
+def find_articulation_root(stage, robot_prim: str) -> str:
+    """Return the robot prim or its sole descendant with ArticulationRootAPI."""
+
+    from pxr import Usd, UsdPhysics
+
+    _validate_prim_path(robot_prim, "robot_prim")
+    robot = stage.GetPrimAtPath(robot_prim)
+    if not robot:
+        raise ValueError(f"Robot prim does not exist: {robot_prim}")
+    if robot.HasAPI(UsdPhysics.ArticulationRootAPI):
+        return robot_prim
+
+    roots = [
+        str(prim.GetPath()) for prim in Usd.PrimRange(robot)
+        if prim.HasAPI(UsdPhysics.ArticulationRootAPI)
+    ]
+    if not roots:
+        raise ValueError(f"No prim with ArticulationRootAPI under robot prim {robot_prim}")
+    if len(roots) > 1:
+        raise ValueError(
+            f"Multiple articulation roots under robot prim {robot_prim}: {', '.join(roots)}"
+        )
+    return roots[0]
 
 
 def _resolve_articulation_root(stage, articulation_root_path):
@@ -282,6 +320,14 @@ def _active_physics_engine() -> str:
     return SimulationManager.get_active_physics_engine()
 
 
+def _resolve_physics_engine(physics_engine) -> str | None:
+    get_engine = _active_physics_engine if physics_engine is None else physics_engine
+    try:
+        return get_engine()
+    except Exception:
+        return None
+
+
 def startup_warnings(
     stage, robot_prim, modes: Mapping[str, JointMode], *, physics_engine=None
 ) -> tuple[str, ...]:
@@ -304,11 +350,7 @@ def startup_warnings(
                 "/joint_states is published in SI."
             )
 
-    get_engine = _active_physics_engine if physics_engine is None else physics_engine
-    try:
-        engine = get_engine()
-    except Exception:
-        engine = None
+    engine = _resolve_physics_engine(physics_engine)
     if engine == "newton":
         limits = velocity_limits(stage, robot_prim)
         if limits:
@@ -335,25 +377,42 @@ class CoreIo:
 
 
 def setup_core_io(
-    stage, robot_prim, config, *, og=None, make_target=None, logger=None, physics_engine=None
+    stage, robot_prim, config, *, og=None, make_target=None, logger=None,
+    physics_engine=None, get_extension_manager=None,
 ) -> CoreIo:
     """Read the USD articulation, install the graph, and log startup warnings."""
 
     cfg = parse_core_config(config)
+    articulation_root = find_articulation_root(stage, robot_prim)
     modes = joint_modes(stage, robot_prim)
-    spec = build_core_graph_spec(robot_prim, modes, cfg)
+    spec = build_core_graph_spec(robot_prim, modes, cfg, articulation_root=articulation_root)
+    engine = _resolve_physics_engine(physics_engine)
+    if engine == "newton":
+        if get_extension_manager is None:
+            import omni.kit.app
+
+            get_extension_manager = omni.kit.app.get_app().get_extension_manager
+        manager = get_extension_manager()
+        ext = "isaacsim.physics.newton.tensors"
+        if not manager.is_extension_enabled(ext) and not manager.set_extension_enabled_immediate(
+            ext, True
+        ):
+            raise RuntimeError(f"Failed to enable required Newton extension {ext}")
+
     if og is None:
         import omni.graph.core as og
 
     apply_graph(spec, og, make_target=make_target)
-    warnings = startup_warnings(stage, robot_prim, modes, physics_engine=physics_engine)
+    warnings = startup_warnings(stage, robot_prim, modes, physics_engine=lambda: engine)
     logger = _LOGGER if logger is None else logger
     for warning in warnings:
         logger.warning(warning)
 
     logger.info(
-        "Core I/O graph %s (clock=%s, joint_states=%s, joint_command=%s) with %d command joints",
-        spec.graph_path, cfg.clock_topic, cfg.joint_states_topic, cfg.joint_command_topic,
+        "Core I/O graph %s (articulation_root=%s, clock=%s, joint_states=%s, joint_command=%s)"
+        " with %d command joints",
+        spec.graph_path, articulation_root, cfg.clock_topic, cfg.joint_states_topic,
+        cfg.joint_command_topic,
         len(spec.command_joints),
     )
     return CoreIo(spec, warnings)

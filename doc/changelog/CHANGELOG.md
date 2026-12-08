@@ -21,6 +21,8 @@
 
 ### Fixed
 - Sensor topic overrides and default sensor topics are now rejected when they collide with configured core I/O topics (`/clock`, `/joint_states`, and `/joint_command` by default) (#28).
+- Core I/O now enables the Newton tensor backend when needed so joint state reads and joint commands work under Newton (#25).
+- Core I/O now targets the USD articulation root for joint state reads and commands while discovering joints throughout the robot prim subtree (#25).
 - `/joint_states` publishes prismatic positions and velocities in SI via `stageMetersPerUnit` (#25).
 
 ### Removed

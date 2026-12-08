@@ -33,32 +33,38 @@ isaac 宿主会在开始播放前调用此插件。
 `/joint_command` 使用 Isaac Sim 内置的
 `ROS2SubscribeJointState` → `IsaacArticulationController` 连接。
 命令原样传递，插件不会筛选、限幅或转换命令。
-如果没有非被动关节，图中就不会创建命令订阅节点。
+如果没有非被动关节，OmniGraph 就不会创建命令订阅节点和关节组控制器节点。
 
 对于以下情况，插件只在挂载时记录警告。
 当前使用的物理引擎仅在挂载时检测一次。
 
 - 如果场景的 `metersPerUnit` 与 1 不相等（按数值是否接近判断），
-  且 articulation 包含移动关节，`IsaacArticulationController` 会以场景单位
+  且 articulation 包含移动关节，`IsaacArticulationController` 似乎会以场景单位
   应用移动关节的位置和速度目标值。`/joint_states` 以 SI 单位发布。
 - 如果当前使用 Newton，且关节在 USD 中显式设置了有限且非负的
-  `physxJoint:maxJointVelocity`，Newton 不会应用该上限。
+  `physxJoint:maxJointVelocity`，Newton 似乎未应用该上限。
   PhysX 会应用。
 - 被动关节没有 `DriveAPI`，因此不会响应 `/joint_command`。
 
 驱动程序只能发送与各关节 USD 驱动模式相符的字段
 （`position`、`velocity` 或 `effort`），并须跳过被动关节。
+如果场景不以米为单位，驱动程序必须以场景单位发送移动关节的位置和速度目标值。
+如果场景不采用 SI 单位，驱动程序必须以场景的力和扭矩单位发送 `effort`。
 
 ## 已知的上游问题
 
-1. `IsaacArticulationController` 的文档标明移动关节的位置和速度命令
-   分别使用 m 和 m/s，实际却以场景单位应用。请使用以米为单位的场景
+1. `IsaacArticulationController` 似乎以场景单位应用移动关节的位置和速度目标值，
+   但文档标明的单位分别是 m 和 m/s。请使用以米为单位的场景
    （`metersPerUnit = 1`）。
-2. Newton 不会应用 `maxJointVelocity`，PhysX 则会限速且不发出提示。
+   （[#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54)）
+2. Newton 似乎未应用已设置的 `maxJointVelocity`，可能是 Newton 的缺陷，
+   也可能是尚未支持的功能。PhysX 则会限速且不发出提示。
    使用 Newton 时，驱动程序必须自行限制速度。
+   （[#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55)）
 
-这两个问题正在 ycpss91255-lab/isaac_physics_test 中验证，以便向上游报告。
-插件只会发出警告，不会规避这些问题。
+这两项观察结果尚未确认，正在上述议题中验证，以便向上游报告。
+插件保留内置连接，只会发出警告，不会规避这些问题。
+这一决定记录在 [#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31) 中。
 
 ## 与 isaac 集成
 
@@ -108,11 +114,10 @@ isaac 和 base 端还有以下待办事项。
 
 ## 来源
 
-根据以下议题，从
+根据 [issue #309](https://github.com/ycpss91255-lab/isaac/issues/309)，从
 [ycpss91255-lab/isaac @ c068e3a](https://github.com/ycpss91255-lab/isaac/tree/c068e3a)
-提取。[issue #309](https://github.com/ycpss91255-lab/isaac/issues/309)
-原名为 `isaac_ros2`，后来更名为 `isaac_ros_io`。
-[#4](https://github.com/ycpss91255-lab/isaac_ros_io/issues/4)
+提取，并在 [#4](https://github.com/ycpss91255-lab/isaac_ros_io/issues/4) 中从
+`isaac_ros2` 更名为 `isaac_ros_io`。
 
 各文件的来源见 [SOURCE.md](SOURCE.md)。
 

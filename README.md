@@ -35,35 +35,42 @@ Not to be confused with NVIDIA Isaac ROS (`isaac_ros_*`).
 
 `/joint_command` uses Isaac Sim's built-in `ROS2SubscribeJointState` →
 `IsaacArticulationController` wiring. Commands pass through unchanged. The
-plugin does not filter, clamp, or convert them. The graph omits the command
-subscriber when there are no non-passive joints.
+plugin does not filter, clamp, or convert them. OmniGraph omits the command subscriber
+and articulation controller nodes when there are no non-passive joints.
 
 For the following conditions, the plugin only logs warnings at attach.
 It detects the active physics engine once, at attach.
 
 - If the stage has `metersPerUnit` different from 1 (using a numeric closeness
   check) and the articulation has prismatic joints,
-  `IsaacArticulationController` applies prismatic position and velocity
+  `IsaacArticulationController` appears to apply prismatic position and velocity
   targets in stage units. `/joint_states` is published in SI.
 - If Newton is active and joints have a finite, nonnegative
-  `physxJoint:maxJointVelocity` authored in USD, Newton does not apply the
-  limit. PhysX applies it.
+  `physxJoint:maxJointVelocity` authored in USD, Newton appears not to apply
+  the limit. PhysX applies it.
 - Passive joints have no `DriveAPI` and do not respond to `/joint_command`.
 
 The driver must send only the field (`position`, `velocity`, or `effort`)
 that matches each joint's USD drive mode and skip passive joints.
+On non-metre stages, drivers must send prismatic position and velocity targets
+in stage units. On non-SI stages, drivers must send effort in stage force and
+torque units.
 
 ## Known upstream issues
 
-1. `IsaacArticulationController` applies prismatic position and velocity
-   commands in stage units, although its documentation specifies m and m/s.
+1. `IsaacArticulationController` appears to apply prismatic position and velocity
+   targets in stage units, although its documentation specifies m and m/s.
    Use metre stages (`metersPerUnit = 1`).
-2. Newton does not apply `maxJointVelocity`, while PhysX clamps silently.
+   ([#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54))
+2. Newton appears not to apply authored `maxJointVelocity`, possibly due to a bug
+   or a feature it does not yet support. PhysX clamps silently.
    On Newton, the driver must limit velocity itself.
+   ([#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55))
 
-Both issues are being verified in ycpss91255-lab/isaac_physics_test for
-upstream reporting. The plugin only warns about these issues and does not
-work around them.
+These observations are still unconfirmed and are being verified in the linked
+issues for upstream reporting. The plugin keeps the built-in wiring and only
+warns, with no workaround. This decision is recorded in
+[#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31).
 
 ## Integration with isaac
 

@@ -35,7 +35,8 @@ NVIDIA Isaac ROS（`isaac_ros_*`）とは別のプロジェクトです。
 `/joint_command` は Isaac Sim 組み込みの
 `ROS2SubscribeJointState` → `IsaacArticulationController` の接続を使用します。
 コマンドはそのまま渡され、プラグインによるフィルタリング、上限適用、変換は行いません。
-受動ジョイント以外のジョイントがない場合、グラフにコマンドの購読ノードは作成されません。
+受動ジョイント以外のジョイントがない場合、OmniGraph にはコマンドの購読ノードも
+アーティキュレーションコントローラーのノードも作成されません。
 
 次の場合、プラグインはアタッチ時に警告をログに記録するだけです。
 使用中の物理エンジンは、アタッチ時に一度だけ検出します。
@@ -43,27 +44,35 @@ NVIDIA Isaac ROS（`isaac_ros_*`）とは別のプロジェクトです。
 - ステージの `metersPerUnit` が 1 と異なり（数値の近さで判定）、
   アーティキュレーションに直動ジョイントがある場合、
   `IsaacArticulationController` は直動ジョイントの位置と速度の目標値を
-  ステージ単位で適用します。`/joint_states` は SI 単位で配信されます。
+  ステージ単位で適用するように見えます。`/joint_states` は SI 単位で配信されます。
 - Newton が使用され、ジョイントに有限かつ非負の `physxJoint:maxJointVelocity` が
-  USD で明示的に設定されている場合、Newton はその上限を適用しません。
+  USD で明示的に設定されている場合、Newton はその上限を適用しないように見えます。
   PhysX は適用します。
 - 受動ジョイントには `DriveAPI` がなく、`/joint_command` に応答しません。
 
 ドライバーは、各ジョイントの USD 駆動モードに対応するフィールド
 （`position`、`velocity`、`effort` のいずれか）のみを送信し、
 受動ジョイントを対象から外す必要があります。
+メートル単位でないステージでは、直動ジョイントの位置と速度の目標値を
+ステージ単位で送信する必要があります。SI 単位でないステージでは、
+`effort` をステージの力とトルクの単位で送信する必要があります。
 
 ## 既知のアップストリームの問題
 
 1. `IsaacArticulationController` のドキュメントでは直動ジョイントの位置と速度の
-   コマンドの単位はそれぞれ m と m/s ですが、実際にはステージ単位で適用されます。
+   目標値の単位はそれぞれ m と m/s ですが、ステージ単位で適用するように見えます。
    メートル単位のステージ（`metersPerUnit = 1`）を使用してください。
-2. Newton は `maxJointVelocity` を適用せず、PhysX は通知なしで速度を制限します。
+   （[#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54)）
+2. Newton は設定された `maxJointVelocity` を適用しないように見えます。
+   Newton の不具合か、まだ対応していない機能である可能性があります。
+   PhysX は通知なしで速度を制限します。
    Newton を使用する場合、ドライバー側で速度を制限する必要があります。
+   （[#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55)）
 
-両方の問題について、アップストリームへの報告に向けて
-ycpss91255-lab/isaac_physics_test で検証を進めています。
-プラグインは警告のみを出し、回避処理は行いません。
+観察されたこの 2 つの挙動は未確認で、アップストリームへの報告に向けて
+上記の issue で検証を進めています。
+プラグインは組み込みの接続を維持して警告のみを出し、回避処理は行いません。
+この判断は [#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31) に記録されています。
 
 ## isaac との連携
 
@@ -117,11 +126,10 @@ NVIDIA 公式の `nvcr.io/nvidia/isaac-sim:6.2.0.1` イメージを使用しま�
 
 ## 由来
 
-以下の issue に従い、
+[issue #309](https://github.com/ycpss91255-lab/isaac/issues/309) に従って、
 [ycpss91255-lab/isaac @ c068e3a](https://github.com/ycpss91255-lab/isaac/tree/c068e3a)
-から抽出しました。[issue #309](https://github.com/ycpss91255-lab/isaac/issues/309)
-その後、`isaac_ros2` から `isaac_ros_io` に改名しました。
-[#4](https://github.com/ycpss91255-lab/isaac_ros_io/issues/4)
+から抽出しました。その後、[#4](https://github.com/ycpss91255-lab/isaac_ros_io/issues/4) で
+`isaac_ros2` から `isaac_ros_io` に改名しました。
 
 ファイルごとの出典は [SOURCE.md](SOURCE.md) を参照してください。
 

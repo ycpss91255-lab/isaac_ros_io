@@ -33,32 +33,38 @@ isaac 主程式會在開始播放前呼叫此外掛程式。
 `/joint_command` 使用 Isaac Sim 內建的
 `ROS2SubscribeJointState` → `IsaacArticulationController` 連線。
 命令原樣傳遞，外掛程式不會篩選、限制或轉換命令。
-若沒有非被動關節，圖形便不會建立命令訂閱節點。
+若沒有非被動關節，OmniGraph 便不會建立命令訂閱節點與關節組控制器節點。
 
 對於下列情況，外掛程式只會在掛載時記錄警告。
 目前使用的物理引擎僅在掛載時偵測一次。
 
 - 若場景的 `metersPerUnit` 與 1 不相等（以數值是否接近判定），
-  且關節組包含移動關節，`IsaacArticulationController` 會以場景單位
+  且關節組包含移動關節，`IsaacArticulationController` 似乎會以場景單位
   套用移動關節的位置與速度目標值。`/joint_states` 則以 SI 單位發布。
 - 若目前使用 Newton，且關節在 USD 中明確設定了有限且非負的
-  `physxJoint:maxJointVelocity`，Newton 不會套用這項上限。
+  `physxJoint:maxJointVelocity`，Newton 似乎未套用這項上限。
   PhysX 會套用。
 - 被動關節沒有 `DriveAPI`，因此不會回應 `/joint_command`。
 
 驅動程式只能傳送與各關節 USD 驅動模式相符的欄位
 （`position`、`velocity` 或 `effort`），並須略過被動關節。
+若場景不以公尺為單位，驅動程式必須以場景單位傳送移動關節的位置與速度目標值。
+若場景不採用 SI 單位，驅動程式必須以場景的力與扭矩單位傳送 `effort`。
 
 ## 已知的上游問題
 
-1. `IsaacArticulationController` 文件標示移動關節的位置與速度命令
-   分別使用 m 與 m/s，實際上卻以場景單位套用。請使用以公尺為單位的場景
+1. `IsaacArticulationController` 似乎以場景單位套用移動關節的位置與速度目標值，
+   但文件標示的單位分別是 m 與 m/s。請使用以公尺為單位的場景
    （`metersPerUnit = 1`）。
-2. Newton 不會套用 `maxJointVelocity`，PhysX 則會限制速度而不發出提示。
+   （[#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54)）
+2. Newton 似乎未套用已設定的 `maxJointVelocity`，可能是 Newton 的錯誤，
+   也可能是尚未支援的功能。PhysX 則會限制速度而不發出提示。
    使用 Newton 時，驅動程式必須自行限制速度。
+   （[#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55)）
 
-這兩項問題正在 ycpss91255-lab/isaac_physics_test 中驗證，以便回報上游。
-外掛程式只會發出警告，不會繞過這些問題。
+這兩項觀察結果尚未確認，正透過上述議題驗證，以便回報上游。
+外掛程式保留內建連線，只會發出警告，不會繞過這些問題。
+這項決定記錄於 [#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31)。
 
 ## 與 isaac 整合
 
@@ -90,7 +96,7 @@ isaac 與 base 端尚有以下待辦事項。
 ## 目前狀態
 
 尚未正式發布。外掛程式套件位於 `src/isaac_ros_io/`，
-擷取出的種子程式碼位於 `seed/`。開發映像與冒煙測試均已可用。
+擷取出的種子程式碼位於 `seed/`。開發映像與冒煙測試（smoke test）均已可用。
 目標與驗證項目見 [#3](https://github.com/ycpss91255-lab/isaac_ros_io/issues/3)，
 外掛程式介面見 [#6](https://github.com/ycpss91255-lab/isaac_ros_io/issues/6)。
 
@@ -104,15 +110,11 @@ isaac 與 base 端尚有以下待辦事項。
 
 開發映像透過 `ycpss91255-lab/base` 範本使用 NVIDIA 官方的
 `nvcr.io/nvidia/isaac-sim:6.2.0.1` 映像。執行 `just docker build`
-可建置映像，執行 `just docker build test` 則會建置映像並執行冒煙測試。
+可建置映像，執行 `just docker build test` 則會建置映像並執行冒煙測試（smoke test）。
 
 ## 來源
 
-依照下列議題，從
-[ycpss91255-lab/isaac @ c068e3a](https://github.com/ycpss91255-lab/isaac/tree/c068e3a)
-擷取。[issue #309](https://github.com/ycpss91255-lab/isaac/issues/309)
-原名為 `isaac_ros2`，後來改名為 `isaac_ros_io`。
-[#4](https://github.com/ycpss91255-lab/isaac_ros_io/issues/4)
+依 [issue #309](https://github.com/ycpss91255-lab/isaac/issues/309) 從 [ycpss91255-lab/isaac @ c068e3a](https://github.com/ycpss91255-lab/isaac/tree/c068e3a) 擷取，並於 [#4](https://github.com/ycpss91255-lab/isaac_ros_io/issues/4) 從 `isaac_ros2` 改名為 `isaac_ros_io`。
 
 各檔案的來源見 [SOURCE.md](SOURCE.md)。
 

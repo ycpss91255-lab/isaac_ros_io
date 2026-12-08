@@ -8,6 +8,8 @@ for RGB cameras). Sensor topics must not collide with core I/O topics.
 The optional rates mapping sets camera and IMU publish rates in Hz by sensor
 name or kind (camera, depth_camera, imu), with names taking precedence.
 Optional render_hz and physics_hz override live rates used for planning.
+The default physics provider reads the first physics scene without authoring
+USD. If the query fails, planning logs a warning and uses 60 Hz.
 RTX LiDAR owns its publish rate. The USD scanRateBaseHz is informational.
 An empty discovery with valid rate keys is logged at INFO.
 """
@@ -156,10 +158,35 @@ def _live_render_hz() -> float:
     return 1 / RenderingManager.get_dt()
 
 
-def _live_physics_hz() -> float:
-    from isaacsim.core.simulation_manager import SimulationManager
+def stage_physics_hz(stage: Any) -> float:
+    """Read the first physics scene's rate in Hz without editing USD.
 
-    return 1 / SimulationManager.get_physics_dt()
+    PhysX takes precedence over Newton. Raise ValueError if the stage has
+    no physics scene or its first scene has no usable rate.
+    """
+    from pxr import UsdPhysics
+
+    for prim in stage.Traverse():
+        if not prim.IsA(UsdPhysics.Scene):
+            continue
+
+        if sensors._has_authored_api(prim, "PhysxSceneAPI"):
+            attribute = prim.GetAttribute("physxScene:timeStepsPerSecond")
+            fallback = 60.0
+        else:
+            attribute = prim.GetAttribute("newton:timeStepsPerSecond")
+            if not (
+                sensors._has_authored_api(prim, "NewtonSceneAPI")
+                or (attribute and attribute.HasAuthoredValueOpinion())
+            ):
+                raise ValueError(f"Physics scene {prim.GetPath()} has no physics rate")
+            fallback = 1000.0
+
+        rate = attribute.Get() if attribute and attribute.HasAuthoredValueOpinion() else fallback
+        _validate_hz(rate, f"Physics rate for {prim.GetPath()}")
+        return float(rate)
+
+    raise ValueError("Stage has no UsdPhysics.Scene prim")
 
 
 def _resolve_source_hz(
@@ -187,7 +214,10 @@ def setup_sensor_io(
     render_hz: Callable[[], float] | None = None,
     physics_hz: Callable[[], float] | None = None,
 ) -> list[sensors.PublishSpec]:
-    """Discover sensors and apply their publisher specs to OmniGraph."""
+    """Discover sensors and apply their publisher specs to OmniGraph.
+
+    When planning publish rates, the default physics provider reads the stage.
+    """
     if logger is None:
         logger = _LOGGER
     if not config.enabled:
@@ -214,8 +244,10 @@ def setup_sensor_io(
             config.render_hz, _live_render_hz if render_hz is None else render_hz, "render", logger
         )
         physics = _resolve_source_hz(
-            config.physics_hz, _live_physics_hz if physics_hz is None else physics_hz,
-            "physics", logger,
+            config.physics_hz,
+            (lambda: stage_physics_hz(stage)) if physics_hz is None else physics_hz,
+            "physics",
+            logger,
         )
         for index, spec in enumerate(specs):
             rate = config.rates.get(spec.name, config.rates.get(spec.kind))

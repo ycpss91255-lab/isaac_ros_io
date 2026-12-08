@@ -1,5 +1,6 @@
 """Test sensor I/O configuration and setup without simulator dependencies."""
 
+import builtins
 import logging
 import os
 import re
@@ -7,11 +8,12 @@ import subprocess
 import sys
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType
 
 import pytest
 
 from isaac_ros_io.sensors import SensorKind, SensorPrim, build_specs
+from test_sensors import FakeOg
 
 
 @pytest.fixture
@@ -469,6 +471,156 @@ def test_setup_sensor_io_warns_and_falls_back_to_60_hz(
         record.levelno == logging.WARNING
         and re.search(r"\b60(?:\.0+)?\s*hz\b", record.getMessage(), re.I)
         and source in record.getMessage().lower()
+        for record in caplog.records
+    )
+
+
+@pytest.fixture
+def imu_stage():
+    pytest.importorskip("pxr", reason="pxr (OpenUSD) not importable in this interpreter")
+    from pxr import Usd
+
+    stage = Usd.Stage.CreateInMemory()
+    stage.DefinePrim("/World/robot/imu", "IsaacImuSensor")
+    return stage
+
+
+def define_physics_scene(stage, path="/World/physics", *, schemas=(), physx=None, newton=None):
+    from pxr import Sdf, UsdPhysics
+
+    prim = UsdPhysics.Scene.Define(stage, path).GetPrim()
+    for schema in schemas:
+        prim.AddAppliedSchema(schema)
+    if physx is not None:
+        prim.CreateAttribute("physxScene:timeStepsPerSecond", Sdf.ValueTypeNames.UInt).Set(physx)
+    if newton is not None:
+        prim.CreateAttribute("newton:timeStepsPerSecond", Sdf.ValueTypeNames.Int).Set(newton)
+
+
+@pytest.mark.parametrize(
+    ("schemas", "physx", "newton", "expected"),
+    [
+        (("PhysxSceneAPI",), 200, None, 200.0),
+        (("PhysxSceneAPI",), None, None, 60.0),
+        (("NewtonSceneAPI",), None, 120, 120.0),
+        (("NewtonSceneAPI",), None, None, 1000.0),
+        (("NewtonSceneAPI", "PhysxSceneAPI"), 200, 120, 200.0),
+        (("NewtonSceneAPI", "PhysxSceneAPI"), None, 120, 60.0),
+        ((), None, 120, 120.0),
+    ],
+    ids=[
+        "physx-authored", "physx-default", "newton-authored", "newton-default",
+        "physx-precedence", "physx-default-precedence", "newton-attribute-only",
+    ],
+)
+def test_stage_physics_hz_reads_scene_rate(sensor_io, imu_stage, schemas, physx, newton, expected):
+    define_physics_scene(imu_stage, schemas=schemas, physx=physx, newton=newton)
+
+    rate = sensor_io.stage_physics_hz(imu_stage)
+
+    assert isinstance(rate, float)
+    assert rate == expected
+
+
+def test_stage_physics_hz_uses_first_scene_in_traversal_order(sensor_io, imu_stage):
+    define_physics_scene(imu_stage, "/World/z_first", schemas=("NewtonSceneAPI",), newton=120)
+    define_physics_scene(imu_stage, "/World/a_second", schemas=("PhysxSceneAPI",), physx=200)
+
+    assert sensor_io.stage_physics_hz(imu_stage) == 120.0
+
+
+@pytest.mark.parametrize(
+    "scene",
+    [None, {}, {"schemas": ("PhysxSceneAPI",), "physx": 0}, {"newton": -1}],
+    ids=["missing-scene", "missing-rate", "zero-physx", "negative-newton"],
+)
+def test_stage_physics_hz_rejects_unusable_scene(sensor_io, imu_stage, scene):
+    if scene is not None:
+        define_physics_scene(imu_stage, **scene)
+
+    with pytest.raises(ValueError):
+        sensor_io.stage_physics_hz(imu_stage)
+
+
+@pytest.mark.parametrize("scene_kind", ["missing", "no-api", "physx"])
+def test_physics_rate_queries_leave_usd_layers_unchanged(sensor_io, imu_stage, scene_kind):
+    if scene_kind == "no-api":
+        define_physics_scene(imu_stage)
+    elif scene_kind == "physx":
+        define_physics_scene(imu_stage, schemas=("PhysxSceneAPI",), physx=200)
+    layers = (imu_stage.GetRootLayer(), imu_stage.GetSessionLayer())
+    before = tuple(layer.ExportToString() for layer in layers)
+
+    if scene_kind == "physx":
+        assert sensor_io.stage_physics_hz(imu_stage) == 200.0
+    else:
+        with pytest.raises(ValueError):
+            sensor_io.stage_physics_hz(imu_stage)
+    assert tuple(layer.ExportToString() for layer in layers) == before
+
+    config = sensor_io.SensorIoConfig(rates={"imu": 100})
+    (spec,) = sensor_io.setup_sensor_io(
+        imu_stage, "/World/robot", config, og=FakeOg(), render_hz=lambda: 60
+    )
+
+    assert spec.trigger == "physics_step"
+    assert tuple(layer.ExportToString() for layer in layers) == before
+
+
+def test_setup_sensor_io_plans_from_stage_without_simulation_manager(
+    sensor_io, imu_stage, monkeypatch
+):
+    define_physics_scene(imu_stage, schemas=("PhysxSceneAPI",), physx=200)
+    isaacsim = ModuleType("isaacsim")
+    core = ModuleType("isaacsim.core")
+    manager = ModuleType("isaacsim.core.simulation_manager")
+    isaacsim.core = core
+    core.simulation_manager = manager
+    calls = []
+
+    class SimulationManager:
+        @staticmethod
+        def get_physics_dt():
+            calls.append("get_physics_dt")
+            raise AssertionError("Sensor setup must read the stage directly")
+
+    manager.SimulationManager = SimulationManager
+    for module in (isaacsim, core, manager):
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    imports = []
+    original_import = builtins.__import__
+
+    def track_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == manager.__name__ or (
+            name == core.__name__ and fromlist and "simulation_manager" in fromlist
+        ):
+            imports.append(name)
+        return original_import(name, globals, locals, fromlist, level)
+
+    config = sensor_io.SensorIoConfig(rates={"imu": 100})
+    with monkeypatch.context() as patch:
+        patch.setattr(builtins, "__import__", track_import)
+        (spec,) = sensor_io.setup_sensor_io(
+            imu_stage, "/World/robot", config, og=FakeOg(), render_hz=lambda: 60
+        )
+
+    assert calls == []
+    assert imports == []
+    assert (spec.trigger, spec.step, spec.publish_hz) == ("physics_step", 2, 100)
+
+
+def test_setup_sensor_io_warns_and_uses_60_hz_without_scene(sensor_io, imu_stage, caplog):
+    config = sensor_io.SensorIoConfig(rates={"imu": 30})
+
+    (spec,) = sensor_io.setup_sensor_io(
+        imu_stage, "/World/robot", config, og=FakeOg(), render_hz=lambda: 20
+    )
+
+    assert (spec.trigger, spec.step, spec.publish_hz) == ("physics_step", 2, 30)
+    assert any(
+        record.levelno == logging.WARNING
+        and "Could not query physics rate, falling back to 60.0 Hz" in record.getMessage()
         for record in caplog.records
     )
 

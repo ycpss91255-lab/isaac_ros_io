@@ -158,5 +158,11 @@ the Python import path. pytest-cov reports missing lines for
 | `test_setup_sensor_io_resolves_rates_and_logs_plan` | Name overrides take precedence over kind rates, injected providers supply live rates, and plans are logged at INFO |
 | `test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning` | Configured source rates bypass providers and an unattainable publish rate produces a warning |
 | `test_setup_sensor_io_warns_and_falls_back_to_60_hz` | Failed or nonpositive render and physics queries log the fallback and use 60 Hz |
+| `test_stage_physics_hz_reads_scene_rate` | Reads authored PhysX and Newton rates, uses schema defaults, accepts an authored Newton rate without its API, and gives PhysX precedence |
+| `test_stage_physics_hz_uses_first_scene_in_traversal_order` | Uses the first physics scene in stage traversal order |
+| `test_stage_physics_hz_rejects_unusable_scene` | Raises ValueError for a missing scene, missing rate, or nonpositive rate |
+| `test_physics_rate_queries_leave_usd_layers_unchanged` | Direct rate queries and IMU setup preserve the root and session layers on stages with no scene, a scene without APIs, or a PhysX scene |
+| `test_setup_sensor_io_plans_from_stage_without_simulation_manager` | An authored 200 Hz PhysX rate drives the IMU plan without importing or calling the simulation manager |
+| `test_setup_sensor_io_warns_and_uses_60_hz_without_scene` | A stage without a physics scene logs a warning and plans the IMU rate using 60 Hz |
 | `test_setup_sensor_io_without_rates_skips_rate_providers` | Default specs are applied without querying source frequencies |
 | `test_import_does_not_load_simulator_dependencies` | Importing `sensor_io` leaves simulator and ROS dependencies unloaded |

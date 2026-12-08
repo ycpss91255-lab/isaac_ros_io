@@ -646,6 +646,7 @@ WORKDIR /pytest_test
 COPY pyproject.toml plugin.toml /pytest_test/
 COPY src/ /pytest_test/src/
 COPY test/pytest/ /pytest_test/test/pytest/
+COPY test/integration/ /pytest_test/test/integration/
 RUN set -eu; \
     set -- /isaac-sim/extscache/omni.usd.libs-*; \
     if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then \

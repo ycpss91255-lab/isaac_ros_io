@@ -1,7 +1,7 @@
 # isaac_ros_io
 
 Isaac Sim 的 ROS 2 I/O 插件。負責模擬的全部 ROS 2 輸入與輸出：`/clock`、
-`/joint_states`、`/joint_command`（依各關節 USD DriveAPI 的模式解讀），以及
+`/joint_states`、`/joint_command`，以及
 感測器（相機、LiDAR、IMU），以 `isaacsim.ros2.bridge` 的 OmniGraph 節點建構。
 isaac repo 本身不碰 ROS，在 play 前呼叫本插件。
 
@@ -75,6 +75,16 @@ isaac 與 base 端尚待完成的項目：
 - Isaac Sim 6.x
 - ROS 2 Humble
 - `isaacsim.ros2.bridge` extension
+
+## 關節指令
+
+`/joint_command` 採用 Isaac Sim 內建的 `ROS2SubscribeJointState` → `IsaacArticulationController` 接線，原樣傳遞指令。
+
+- 驅動程式只能傳送符合各關節 USD DriveAPI 模式的欄位，並跳過被動關節。
+- 場景以公尺以外的單位建模時，直線關節的位置與速度指令須使用場景單位。控制器文件標示公尺與公尺／秒，實際採用場景單位。`/joint_states` 以 SI 單位發布。
+- 使用 Newton 時，驅動程式須自行遵守 USD 設定的 `maxJointVelocity`。場景採用非 SI 單位時，力與扭矩指令須使用場景單位。
+
+掛載時會對非公尺場景中的直線關節、Newton 忽略的速度上限，以及沒有 DriveAPI 的被動關節發出警告。物理引擎僅在掛載時偵測。
 
 ## 開發
 

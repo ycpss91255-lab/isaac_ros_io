@@ -69,30 +69,24 @@ the Python import path. pytest-cov reports missing lines for
 | `test_parse_rejects_non_mapping` | Rejects core I/O settings supplied as a non-mapping |
 | `test_parse_rejects_duplicate_topics` | Requires three distinct topics |
 | `test_core_topics_returns_absolute_names_in_order` | Returns the default topics in order, omits a disabled clock, and normalizes mixed absolute and relative topic names |
-| `test_build_wheel_graph` | Checks node types, exact wiring, values, and targets for both triggers |
-| `test_build_mixed_graph_sorts_command_joints` | Sorts driven joints and excludes passive joints from commands |
+| `test_build_wheel_graph` | Checks both triggers, the four direct command connections, the robot path, and default publishing without a gate |
+| `test_build_gates_publishers_by_step_count` | Checks both triggers with and without the clock. The gate decimates publishing while both command nodes run directly from the trigger |
+| `test_build_mixed_graph_sorts_command_joints` | Sorts driven joints in the graph spec and leaves the controller's joint names connected to the subscriber |
 | `test_build_omits_disabled_nodes` | Omits clock or command nodes and their wiring when disabled or unnecessary |
 | `test_build_uses_configured_topics_queue_and_path` | Applies configured topics, queue sizes, and graph path to the spec |
 | `test_build_rejects_invalid_robot_prim` | Rejects invalid robot prim paths |
 | `test_apply_graph_edits_once` | Applies each pipeline stage in one edit, converts the target, and returns the edit result |
 | `test_apply_graph_default_target_requires_usdrt` | Raises an import error before editing when the default target converter lacks `usdrt` |
-| `test_build_command_routes_modes_and_aligns_to_controller_order` | Routes fields by joint mode, aligns them to controller order, and records ignored joints |
-| `test_build_command_preserves_missing_and_nan_samples` | Leaves missing or NaN targets unchanged |
-| `test_build_command_rejects_mismatched_length` | Rejects a command field with a mismatched length and names the field |
-| `test_build_command_rejects_duplicate_names` | Rejects duplicate joint names in one message |
-| `test_build_command_clamps_velocity` | Checks signed, zero, exact, missing, and infinite velocity cases |
-| `test_core_graph_data_classes_are_frozen` | Config, graph spec, and command result reject field reassignment |
-| `test_relay_does_not_write_before_first_message` | Empty or None subscriber joint names leave controller inputs untouched |
-| `test_relay_reads_subscriber_outputs_and_writes_controller_inputs` | Relays aligned values and writes empty lists for unused fields, including a None subscriber output |
-| `test_relay_warns_and_skips_malformed_message` | Logs a warning and skips writes for an invalid message |
-| `test_relay_warns_again_only_when_clamped_command_changes` | Suppresses repeated clamp warnings for held commands |
-| `test_relay_warns_again_after_unclamped_command` | Warns twice when the same over-limit command returns after an in-range command and once when the over-limit command is held |
-| `test_relay_warns_once_per_ignored_joint` | Warns once per passive or unknown joint |
-| `test_velocity_limits_reads_finite_authored_limits_under_root` | Reads valid authored limits in the articulation subtree and converts revolute limits to radians per second |
+| `test_core_graph_data_classes_are_frozen` | Config and graph spec reject field reassignment |
+| `test_velocity_limits_reads_finite_authored_limits_under_root` | Reads finite nonnegative authored limits for revolute and prismatic joints under the articulation root |
 | `test_velocity_limits_rejects_invalid_root` | Rejects a missing articulation root |
-| `test_setup_core_io_applies_graph_and_retains_subscription` | Applies the graph, registers the relay, retains the subscription, and logs the setup |
-| `test_setup_core_io_skips_subscription_for_all_passive_joints` | Builds a publisher-only graph for an all-passive articulation |
 | `test_setup_core_io_rejects_invalid_config_before_accessing_graph` | Rejects invalid settings before using the graph API |
+| `test_startup_warnings_prismatic_stage_units` | Warns for prismatic joints on non-metre stages, lists only joints under the root in sorted order, and verifies USD stays unchanged |
+| `test_startup_warnings_newton_authored_velocity_limits` | Warns only on Newton with finite authored limits and lists affected joints in sorted order |
+| `test_startup_warnings_handles_failing_engine_getter` | Treats failures from either engine getter as an unknown engine |
+| `test_startup_warnings_passive_joints` | Lists passive joints in sorted order and explains they do not respond to command messages |
+| `test_startup_warnings_order` | Returns the prismatic, Newton, and passive warnings in that order |
+| `test_setup_core_io_applies_graph_and_logs_warnings` | Installs the graph, logs and returns warnings from default or injected engine detection, logs graph details, and registers no callback |
 
 ### test/pytest/unit/test_sensors.py
 

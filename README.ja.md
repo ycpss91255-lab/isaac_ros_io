@@ -1,8 +1,7 @@
 # isaac_ros_io
 
 Isaac Sim 向けの ROS 2 I/O プラグイン。シミュレーションの ROS 2 入出力をすべて
-担当する：`/clock`、`/joint_states`、`/joint_command`（各関節の USD DriveAPI の
-モードに従って解釈）、およびセンサー（カメラ、LiDAR、IMU）。`isaacsim.ros2.bridge`
+担当する：`/clock`、`/joint_states`、`/joint_command`、およびセンサー（カメラ、LiDAR、IMU）。`isaacsim.ros2.bridge`
 の OmniGraph ノードで構築する。isaac repo 自体は ROS を扱わず、play 前に本
 プラグインを呼び出す。
 
@@ -82,6 +81,16 @@ isaac および base 側で対応を予定している項目：
 - Isaac Sim 6.x
 - ROS 2 Humble
 - `isaacsim.ros2.bridge` extension
+
+## 関節指令
+
+`/joint_command` は Isaac Sim 標準の `ROS2SubscribeJointState` → `IsaacArticulationController` の接続で指令をそのまま渡す。
+
+- 各関節の USD DriveAPI モードに対応するフィールドだけを送信し、受動関節には指令を送らない。
+- ステージの長さ単位がメートル以外の場合、直動関節の位置・速度指令にはステージの単位を使う。コントローラーの文書には m、m/s と記載されているが、実際にはステージの単位で適用される。`/joint_states` は SI 単位で配信される。
+- Newton では、USD で設定された `maxJointVelocity` をドライバー側で適用する。非 SI のステージでは、力・トルク指令にステージの単位を使う。
+
+アタッチ時に、メートル以外のステージにある直動関節、Newton が適用しない速度上限、DriveAPI のない受動関節について警告する。物理エンジンの検出はアタッチ時に一度だけ行う。
 
 ## 開発
 

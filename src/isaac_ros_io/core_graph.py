@@ -30,7 +30,9 @@ must enforce authored maxJointVelocity limits on Newton, which ignores them.
 
 At attach, warn about prismatic joints on non-metre stages, authored
 velocity limits on Newton, and passive joints without DriveAPI. Engine
-detection runs only at attach. Later engine switches are not reflected.
+detection runs only at attach. If the engine getter raises an exception,
+the module logger warns and treats the engine as unknown. Later engine
+switches are not reflected.
 """
 
 from __future__ import annotations
@@ -313,17 +315,26 @@ def _active_physics_engine() -> str:
 
 
 def _resolve_physics_engine(physics_engine) -> str | None:
+    """Return the active engine, or log a warning and return None on failure."""
     get_engine = _active_physics_engine if physics_engine is None else physics_engine
     try:
         return get_engine()
-    except Exception:
+    except Exception as exc:
+        _LOGGER.warning(
+            "Failed to detect the active physics engine: %s. "
+            "The Newton tensor backend may not be enabled.",
+            exc,
+        )
         return None
 
 
 def startup_warnings(
     stage, robot_prim, modes: Mapping[str, JointMode], *, physics_engine=None
 ) -> tuple[str, ...]:
-    """Read USD and report command caveats for the engine active at attach."""
+    """Read USD and report command caveats for the engine active at attach.
+
+    If engine detection fails, log a warning and omit Newton-specific caveats.
+    """
 
     from pxr import Usd, UsdGeom, UsdPhysics
 

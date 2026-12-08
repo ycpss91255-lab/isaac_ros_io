@@ -572,8 +572,36 @@ def test_startup_warnings_newton_authored_velocity_limits(robot_stage, engine, l
         assert warnings == ()
 
 
+def test_resolve_physics_engine_warns_when_getter_fails(caplog):
+    def unavailable_engine():
+        raise RuntimeError("boom")
+
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        engine = core_graph._resolve_physics_engine(unavailable_engine)
+
+    assert engine is None
+    warning, = [
+        record for record in caplog.records
+        if record.name == LOGGER and record.levelno == logging.WARNING
+    ]
+    assert "boom" in warning.getMessage()
+    assert "Newton tensor backend" in warning.getMessage()
+
+
+def test_resolve_physics_engine_returns_engine_without_warning(caplog):
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        engine = core_graph._resolve_physics_engine(lambda: "newton")
+
+    assert engine == "newton"
+    assert not any(
+        record.name == LOGGER and record.levelno == logging.WARNING for record in caplog.records
+    )
+
+
 @pytest.mark.parametrize("use_default", [False, True], ids=["injected", "default"])
-def test_startup_warnings_handles_failing_engine_getter(wheel_stage, monkeypatch, use_default):
+def test_startup_warnings_handles_failing_engine_getter(
+    wheel_stage, monkeypatch, caplog, use_default,
+):
     def unavailable_engine():
         raise RuntimeError("Engine unavailable")
 
@@ -586,11 +614,18 @@ def test_startup_warnings_handles_failing_engine_getter(wheel_stage, monkeypatch
         manager_module.SimulationManager = SimulationManager
         monkeypatch.setitem(sys.modules, manager_module.__name__, manager_module)
 
-    warnings = core_graph.startup_warnings(
-        wheel_stage, ROBOT, {}, physics_engine=None if use_default else unavailable_engine,
-    )
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        warnings = core_graph.startup_warnings(
+            wheel_stage, ROBOT, {}, physics_engine=None if use_default else unavailable_engine,
+        )
 
     assert warnings == ()
+    warning, = [
+        record for record in caplog.records
+        if record.name == LOGGER and record.levelno == logging.WARNING
+    ]
+    assert "Engine unavailable" in warning.getMessage()
+    assert "Newton tensor backend" in warning.getMessage()
 
 
 @pytest.mark.parametrize("mode", [JointMode.PASSIVE, JointMode.VELOCITY])

@@ -26,6 +26,20 @@ isaac repo 本身不碰 ROS，在 play 前呼叫本插件。
 `nvcr.io/nvidia/isaac-sim:6.2.0.1` 為基礎。執行 `just docker build` 建置映像，
 或執行 `just docker build test` 建置並執行冒煙測試。
 
+## Fast DDS 設定檔
+
+- `config/fastdds.xml` — 同一主機（含跨容器）。僅使用 UDPv4，
+  並停用內建傳輸（含 SHM）。
+- `config/fastdds_tcp_server.xml` — 跨網路的 Isaac 發佈端，監聽 TCP 連接埠 42100。
+- `config/fastdds_tcp_client.xml` — 遠端訂閱端，連線至伺服器。
+  請依實際網路修改特定環境的位址 `10.2.23.83:42100`。
+
+啟動 Isaac Sim 與另一端的 ROS 2 節點之前，請在各程序的環境中執行
+`export FASTRTPS_DEFAULT_PROFILES_FILE=/absolute/path/to/config/<file>.xml`。
+Isaac Sim 在 Kit 啟動前的環境設定（`FASTRTPS_DEFAULT_PROFILES_FILE`、
+`LD_LIBRARY_PATH`、`ROS_DISTRO` 等）仍待處理，見
+[ycpss91255-lab/isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)。
+
 ## 來源
 
 從

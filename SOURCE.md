@@ -16,3 +16,19 @@ This is seed code for the split described in ycpss91255-lab/isaac#309.
 The code is NOT independently runnable yet -- it still depends on
 isaac_devkit imports and Isaac Sim container. Refactoring to make it
 standalone is the next step.
+
+## Fast DDS profiles
+
+TCP profiles copied verbatim from ycpss91255-lab/isaac @ 861a52e
+(861a52e770e1dedce2ad4f7ce6574210d854f07a).
+
+| File | Origin |
+|------|--------|
+| config/fastdds_tcp_client.xml | src/config/ros2/fastdds_tcp_client.xml |
+| config/fastdds_tcp_server.xml | src/config/ros2/fastdds_tcp_server.xml |
+
+`config/fastdds.xml` comes from `seed/config/fastdds.xml`. The rewritten
+header comment removes the illegal `--` and replaces obsolete paths with
+instructions to set the profile before Kit starts.
+
+Isaac ADR-0015 points to this repository for these profiles.

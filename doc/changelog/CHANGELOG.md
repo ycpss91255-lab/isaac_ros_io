@@ -9,6 +9,7 @@
 - Added three Bats smoke tests, bringing the total to five (#22).
 - Added the `isaac_ros_io` package with a minimal `attach(stage, robot_prim, config)` entry point, a root `plugin.toml`, and pytest unit tests with an 80% coverage gate in `devel-test` (#23).
 - Added `isaac_ros_io.drive_mode` to classify joint control modes (position/velocity/effort/passive) from USD `DriveAPI` gains (#24).
+- Added Fast DDS profiles `config/fastdds.xml` (UDPv4 only) and `config/fastdds_tcp_server.xml` / `config/fastdds_tcp_client.xml` (TCPv4) with pytest checks of their transport settings (#27).
 
 ### Changed
 - Consolidated CI into `main.yaml` with a single required `ci-rollup` check and a `merge_group` trigger. Enabled `free_disk_space` and `disable_cache` for the Isaac Sim build (#22).

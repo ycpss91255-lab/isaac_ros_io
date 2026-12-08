@@ -19,8 +19,12 @@ standalone is the next step.
 
 ## Fast DDS profiles
 
-TCP profiles copied verbatim from ycpss91255-lab/isaac @ 861a52e
-(861a52e770e1dedce2ad4f7ce6574210d854f07a).
+TCP profiles copied from ycpss91255-lab/isaac @ 861a52e
+(861a52e770e1dedce2ad4f7ce6574210d854f07a) with only the header comments
+edited. The server's reference to Isaac's `ros2_cross_network.md`, which
+is absent from this repository, now points to the "Fast DDS profiles"
+section of `README.md`. The Isaac-specific "(nb)" host shorthand was
+dropped from both files. XML elements are unchanged.
 
 | File | Origin |
 |------|--------|

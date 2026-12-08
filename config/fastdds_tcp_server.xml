@@ -2,8 +2,9 @@
 <!--
   Fast DDS TCPv4 SERVER profile for the Isaac side (publisher).
   Reliable transport for large images across a routed/subnet boundary where
-  UDP fragmentation drops big messages (see ros2_cross_network.md).
-  The server listens on TCP 42100; remote subscribers (nb) connect to it.
+  UDP fragmentation drops big messages (see the "Fast DDS profiles" section
+  of README.md).
+  The server listens on TCP 42100; remote subscribers connect to it.
   Apply via: FASTRTPS_DEFAULT_PROFILES_FILE=<this file> before the driver.
 -->
 <profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!--
-  Fast DDS TCPv4 CLIENT profile for a remote viewer (nb).
+  Fast DDS TCPv4 CLIENT profile for a remote viewer.
   Connects to the Isaac server's TCP listener (10.2.23.83:42100) so large
   images arrive reliably over TCP instead of being dropped as lost UDP
   fragments across the subnet. Pair with fastdds_tcp_server.xml on the server.

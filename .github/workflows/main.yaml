@@ -1,0 +1,36 @@
+name: Main CI/CD
+
+on:
+  push:
+    branches: [main, master]
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  call-docker-build:
+    # The build worker checks out and builds; it pushes no image and
+    # touches no package, so the build call stays read-only. A called
+    # workflow can only narrow this grant, never widen it.
+    permissions:
+      contents: read
+    uses: ycpss91255-lab/base/.github/workflows/build-worker.yaml@v0.43.0-rc9
+    with:
+      image_name: isaac_ros_io
+
+  call-release:
+    needs: call-docker-build
+    if: startsWith(github.ref, 'refs/tags/')
+    # call-release uses softprops/action-gh-release@v2, which needs
+    # contents: write to create a GitHub Release. A called workflow can
+    # only narrow the grant it is handed, and GitHub Actions' default
+    # GITHUB_TOKEN is read-only, so this grant must live here
+    # (release-worker.yaml declaring it upstream is not enough). It sits on
+    # this job rather than at the workflow scope so call-docker-build does
+    # not inherit a write it never uses.
+    permissions:
+      contents: write
+    uses: ycpss91255-lab/base/.github/workflows/release-worker.yaml@v0.43.0-rc9
+    with:
+      archive_name_prefix: isaac_ros_io

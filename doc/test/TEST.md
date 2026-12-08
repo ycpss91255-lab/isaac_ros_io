@@ -50,7 +50,8 @@ the Python import path. pytest-cov reports missing lines for
 | `test_attach_accepts_non_dict_mapping` | Config accepts a read-only mapping |
 | `test_attach_calls_setup_once_and_retains_core_io` | Calls core setup once with the original arguments, retains its result, and returns `None` |
 | `test_attach_rejects_invalid_arguments` | Invalid arguments raise the expected exception and identify the offending argument or key before either setup call |
-| `test_attach_parses_sensors_then_sets_up_core_and_sensors` | Parses sensor options before core setup, forwards the same stage and robot prim to sensor setup, and retains the sensor specs |
+| `test_attach_parses_sensors_then_sets_up_core_and_sensors` | Parses sensor options before core setup, forwards the same stage and robot prim along with the default reserved core topics to sensor setup, and retains the sensor specs |
+| `test_attach_passes_configured_core_topics_to_sensor_setup` | Passes the configured absolute core topics to sensor setup after core setup and omits the clock when publishing is disabled |
 | `test_attach_rejects_invalid_sensors_before_setup` | An unknown sensor option or a non-mapping sensors value raises before either setup call |
 | `test_attach_passes_disabled_sensor_config_to_setup` | Sensor setup receives the parsed disabled flag after core setup |
 | `test_attach_skips_sensor_setup_if_core_setup_raises` | A core setup failure propagates before sensor setup runs |
@@ -67,6 +68,7 @@ the Python import path. pytest-cov reports missing lines for
 | `test_parse_rejects_rate` | Rejects a rate override and names the key |
 | `test_parse_rejects_non_mapping` | Rejects core I/O settings supplied as a non-mapping |
 | `test_parse_rejects_duplicate_topics` | Requires three distinct topics |
+| `test_core_topics_returns_absolute_names_in_order` | Returns the default topics in order, omits a disabled clock, and normalizes mixed absolute and relative topic names |
 | `test_build_wheel_graph` | Checks node types, exact wiring, values, and targets for both triggers |
 | `test_build_mixed_graph_sorts_command_joints` | Sorts driven joints and excludes passive joints from commands |
 | `test_build_omits_disabled_nodes` | Omits clock or command nodes and their wiring when disabled or unnecessary |
@@ -143,6 +145,9 @@ the Python import path. pytest-cov reports missing lines for
 | `test_apply_topic_overrides_preserves_order_and_derives_camera_info` | Camera overrides derive sibling camera-info topics, IMU overrides change only the data topic, and untouched specs retain their position and contents |
 | `test_apply_topic_overrides_rejects_unknown_sensor` | An unmatched override raises a value error naming the sensor |
 | `test_apply_topic_overrides_rejects_duplicate_topics` | Topic collisions involving data or camera-info publishers raise a value error naming the duplicate |
+| `test_apply_topic_overrides_rejects_reserved_topics` | Collisions involving an overridden data topic, a derived camera-info topic, or a default data topic raise a value error identifying the core I/O topic and sensor prim path |
+| `test_apply_topic_overrides_accepts_noncolliding_reserved_topics` | Reserved core topics that do not collide produce the same specs as an empty reservation list |
+| `test_setup_sensor_io_rejects_reserved_topic_before_applying` | Sensor setup forwards reserved topics and raises on a collision before applying publisher specs |
 | `test_setup_sensor_io_disabled_skips_discovery` | Disabled setup logs at INFO and returns an empty list without discovery |
 | `test_setup_sensor_io_logs_empty_discovery_without_applying` | Empty discovery logs the robot prim at INFO and skips graph creation even with topic overrides |
 | `test_setup_sensor_io_applies_overrides_and_uses_supplied_logger` | Setup forwards discovery and graph options, applies overridden specs, and logs the publisher count and topics through the supplied logger |

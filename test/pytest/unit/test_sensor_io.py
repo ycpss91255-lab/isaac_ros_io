@@ -160,6 +160,52 @@ def test_apply_topic_overrides_rejects_duplicate_topics(sensor_io, found, topics
         sensor_io.apply_topic_overrides(build_specs(found), topics)
 
 
+@pytest.mark.parametrize(
+    ("topics", "reserved_topic", "sensor_name"),
+    [
+        ({"imu": "/joint_states"}, "/joint_states", "imu"),
+        ({"rgb": "/front/image"}, "/front/camera_info", "rgb"),
+        ({}, "/imu/data", "imu"),
+    ],
+    ids=["data_override", "derived_camera_info", "default_data_topic"],
+)
+def test_apply_topic_overrides_rejects_reserved_topics(
+    sensor_io, found, topics, reserved_topic, sensor_name
+):
+    specs = build_specs(found)
+    prim_path = next(spec.prim_path for spec in specs if spec.name == sensor_name)
+
+    with pytest.raises(ValueError, match=r"(?i)\bcore I/O topic\b") as exc_info:
+        sensor_io.apply_topic_overrides(specs, topics, reserved_topics=(reserved_topic,))
+
+    assert reserved_topic in str(exc_info.value)
+    assert prim_path in str(exc_info.value)
+
+
+def test_apply_topic_overrides_accepts_noncolliding_reserved_topics(sensor_io, found):
+    specs = build_specs(found)
+    topics = {"rgb": "/front/image"}
+    expected = sensor_io.apply_topic_overrides(specs, topics)
+
+    assert sensor_io.apply_topic_overrides(
+        specs, topics, reserved_topics=("/clock", "/joint_states", "/joint_command")
+    ) == expected
+
+
+def test_setup_sensor_io_rejects_reserved_topic_before_applying(sensor_io, found, monkeypatch):
+    def apply(*args, **kwargs):
+        pytest.fail("A reserved topic collision must prevent applying sensor specs")
+
+    monkeypatch.setattr(sensor_io.sensors, "discover_sensors", lambda *args, **kwargs: found)
+    monkeypatch.setattr(sensor_io.sensors, "apply_specs", apply)
+    cfg = sensor_io.parse_sensor_config({"sensors": {"topics": {"imu": "/joint_states"}}})
+
+    with pytest.raises(ValueError, match=re.escape("/joint_states")):
+        sensor_io.setup_sensor_io(
+            object(), "/World/robot", cfg, og=object(), reserved_topics=("/joint_states",)
+        )
+
+
 def test_setup_sensor_io_disabled_skips_discovery(sensor_io, monkeypatch, caplog):
     def discover(*args, **kwargs):
         pytest.fail("Disabled sensors must skip discovery")

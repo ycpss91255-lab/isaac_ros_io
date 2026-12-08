@@ -127,6 +127,14 @@ def parse_core_config(config: Mapping) -> CoreIoConfig:
     return cfg
 
 
+def core_topics(cfg: CoreIoConfig) -> tuple[str, ...]:
+    """Return the configured core I/O topics as absolute names."""
+    topics = (cfg.joint_states_topic, cfg.joint_command_topic)
+    if cfg.publish_clock:
+        topics = (cfg.clock_topic, *topics)
+    return tuple(topic if topic.startswith("/") else f"/{topic}" for topic in topics)
+
+
 @dataclass(frozen=True)
 class GraphSpec:
     """Describe an OmniGraph independently of the Kit runtime."""

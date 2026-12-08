@@ -43,5 +43,8 @@ def attach(stage: Any, robot_prim: str, config: Mapping[str, Any]) -> None:
 
     global _core_io, _sensor_specs
     sensor_cfg = sensor_io.parse_sensor_config(config)
+    core_cfg = core_graph.parse_core_config(config)
     _core_io = core_graph.setup_core_io(stage, robot_prim, config)
-    _sensor_specs = sensor_io.setup_sensor_io(stage, robot_prim, sensor_cfg)
+    _sensor_specs = sensor_io.setup_sensor_io(
+        stage, robot_prim, sensor_cfg, reserved_topics=core_graph.core_topics(core_cfg)
+    )

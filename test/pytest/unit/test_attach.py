@@ -31,8 +31,8 @@ def setup_recorder(monkeypatch):
         calls.append(("core", stage, robot_prim, config))
         return core_result
 
-    def setup_sensors(stage, robot_prim, config):
-        calls.append(("sensors", stage, robot_prim, config))
+    def setup_sensors(stage, robot_prim, config, *, reserved_topics=()):
+        calls.append(("sensors", stage, robot_prim, config, reserved_topics))
         return sensor_specs
 
     monkeypatch.setattr(isaac_ros_io, "_core_io", None, raising=False)
@@ -138,14 +138,38 @@ def test_attach_parses_sensors_then_sets_up_core_and_sensors(
     assert [kind for kind, *_ in calls] == ["parse", "core", "sensors"]
     assert calls[0][1] is config
     _, core_stage, core_robot, core_config = calls[1]
-    _, sensor_stage, sensor_robot, sensor_config = calls[2]
+    _, sensor_stage, sensor_robot, sensor_config, reserved_topics = calls[2]
     assert core_stage is sensor_stage is valid_arguments["stage"]
     assert core_robot == sensor_robot == valid_arguments["robot_prim"]
     assert core_config is config
     assert isinstance(sensor_config, sensor_io.SensorIoConfig)
     assert sensor_config.namespace == "fleet/robot"
     assert dict(sensor_config.topics) == {"imu": "/robot/imu"}
+    assert reserved_topics == ("/clock", "/joint_states", "/joint_command")
     assert isaac_ros_io._sensor_specs is sensor_specs
+
+
+@pytest.mark.parametrize(
+    ("publish_clock", "expected_topics"),
+    [
+        (True, ("/sim_clock", "/joint_states", "/joint_command")),
+        (False, ("/joint_states", "/joint_command")),
+    ],
+    ids=["clock_enabled", "clock_disabled"],
+)
+def test_attach_passes_configured_core_topics_to_sensor_setup(
+    attach, valid_arguments, setup_recorder, publish_clock, expected_topics
+):
+    valid_arguments["config"]["core_io"] = {
+        "clock_topic": "sim_clock",
+        "publish_clock": publish_clock,
+    }
+    calls, _, _ = setup_recorder
+
+    attach(**valid_arguments)
+
+    assert [kind for kind, *_ in calls] == ["core", "sensors"]
+    assert calls[1][4] == expected_topics
 
 
 @pytest.mark.parametrize(

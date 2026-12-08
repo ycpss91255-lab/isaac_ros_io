@@ -4,7 +4,8 @@ Attach sets up sensors after core I/O. The optional config["sensors"] mapping
 accepts enabled (True by default), namespace (empty by default), topics
 (absolute ROS 2 topic overrides keyed by sensor name), graph_root (defaults
 to /World/isaac_ros_io/sensors), and default_width (defaults to 1280 pixels
-for RGB cameras). An empty discovery is only logged at INFO.
+for RGB cameras). Sensor topics must not collide with core I/O topics.
+An empty discovery is only logged at INFO.
 """
 
 import logging
@@ -78,7 +79,9 @@ def parse_sensor_config(config: Mapping[str, Any]) -> SensorIoConfig:
 
 
 def apply_topic_overrides(
-    specs: Iterable[sensors.PublishSpec], topics: Mapping[str, str]
+    specs: Iterable[sensors.PublishSpec],
+    topics: Mapping[str, str],
+    reserved_topics: Iterable[str] = (),
 ) -> list[sensors.PublishSpec]:
     """Apply absolute topics and reject collisions across all publishers."""
     specs = list(specs)
@@ -88,6 +91,7 @@ def apply_topic_overrides(
             raise ValueError(f"Topic override for unknown sensor {name!r}")
 
     result = []
+    reserved = set(reserved_topics)
     published_topics: dict[str, str] = {}
     for spec in specs:
         if spec.name in topics:
@@ -99,6 +103,10 @@ def apply_topic_overrides(
         for topic in (spec.topic, spec.info_topic):
             if topic is None:
                 continue
+            if topic in reserved:
+                raise ValueError(
+                    f"Sensor {spec.prim_path} topic {topic} collides with a core I/O topic"
+                )
             if topic in published_topics:
                 raise ValueError(
                     f"Duplicate topic {topic} for {published_topics[topic]} and {spec.prim_path}"
@@ -115,6 +123,7 @@ def setup_sensor_io(
     *,
     og: Any = None,
     logger: logging.Logger | None = None,
+    reserved_topics: Iterable[str] = (),
 ) -> list[sensors.PublishSpec]:
     """Discover sensors and apply their publisher specs to OmniGraph."""
     if logger is None:
@@ -129,7 +138,7 @@ def setup_sensor_io(
         return []
 
     specs = sensors.build_specs(found, namespace=config.namespace)
-    specs = apply_topic_overrides(specs, config.topics)
+    specs = apply_topic_overrides(specs, config.topics, reserved_topics=reserved_topics)
     if og is None:
         import omni.graph.core as og
 

@@ -19,6 +19,7 @@
 - Added `core_io.publish_every_n_steps` decimation via `IsaacSimulationGate` for `/clock` and `/joint_states`, registered the relay through `SimulationManager` with `PHYSICS_PRE_STEP` for both PhysX and Newton, and converted prismatic velocity limits to m/s using the stage's `metersPerUnit` (#25).
 
 ### Fixed
+- Sensor topic overrides and default sensor topics are now rejected when they collide with configured core I/O topics (`/clock`, `/joint_states`, and `/joint_command` by default) (#28).
 - The relay now converts prismatic position and velocity commands from SI to stage units after clamping velocity in SI, fixing the 100× command error on centimetre stages. Efforts pass through unconverted, and `/joint_states` publishes prismatic positions and velocities in SI via `stageMetersPerUnit` (#25).
 
 ### Removed

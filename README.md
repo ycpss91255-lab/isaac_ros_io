@@ -58,18 +58,26 @@ torque units.
 
 ## Known upstream issues
 
-1. `IsaacArticulationController` appears to apply prismatic position and velocity
-   targets in stage units, although its documentation specifies m and m/s.
+1. `IsaacArticulationController` applies prismatic joint position and velocity
+   commands in stage units, although its documentation specifies m and m/s.
+   With `metersPerUnit = 0.01`, a 0.5 m/s command is applied as 0.005 m/s,
+   and a 0.3 m command as 0.003 m. This occurs on both PhysX and Newton.
    Use metre stages (`metersPerUnit = 1`).
-   ([#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54))
-2. Newton appears not to apply authored `maxJointVelocity`, possibly due to a bug
-   or a feature it does not yet support. PhysX clamps silently.
+   ([#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54),
+   [IsaacSim#977](https://github.com/isaac-sim/IsaacSim/issues/977))
+2. Newton does not apply the authored `maxJointVelocity`. Newton reads the
+   12.56 rad/s limit from USD, but a 20 rad/s command settles at 20.00 rad/s
+   on Newton and 12.56 rad/s on PhysX.
+   Newton's MuJoCo solver marks `joint_velocity_limit` as unsupported, so this
+   may be a known limitation. PhysX clamps silently.
    On Newton, the driver must limit velocity itself.
-   ([#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55))
+   ([#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55),
+   [IsaacSim#978](https://github.com/isaac-sim/IsaacSim/issues/978))
 
-These observations are still unconfirmed and are being verified in the linked
-issues for upstream reporting. The plugin keeps the built-in wiring and only
-warns, with no workaround. This decision is recorded in
+Both issues were reproduced with minimal repros and reported upstream.
+Verification is documented in the linked isaac_physics_test issues.
+The plugin keeps the built-in wiring and only warns, with no workaround.
+This decision is recorded in
 [#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31).
 
 ## Integration with isaac

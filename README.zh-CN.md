@@ -53,16 +53,24 @@ isaac 宿主会在开始播放前调用此插件。
 
 ## 已知的上游问题
 
-1. `IsaacArticulationController` 似乎以场景单位应用移动关节的位置和速度目标值，
-   但文档标明的单位分别是 m 和 m/s。请使用以米为单位的场景
-   （`metersPerUnit = 1`）。
-   （[#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54)）
-2. Newton 似乎未应用已设置的 `maxJointVelocity`，可能是 Newton 的缺陷，
-   也可能是尚未支持的功能。PhysX 则会限速且不发出提示。
+1. `IsaacArticulationController` 以场景单位应用移动关节的位置和速度指令，
+   但文档标明的单位分别是 m 和 m/s。
+   当 `metersPerUnit = 0.01` 时，0.5 m/s 的指令会以 0.005 m/s 应用，
+   0.3 m 的指令则会以 0.003 m 应用。PhysX 和 Newton 都会出现这种情况。
+   请使用以米为单位的场景（`metersPerUnit = 1`）。
+   （[#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54)、
+   [IsaacSim#977](https://github.com/isaac-sim/IsaacSim/issues/977)）
+2. Newton 不会应用已设置的 `maxJointVelocity`。Newton 会从 USD 读取
+   12.56 rad/s 的上限，但下达 20 rad/s 的指令后，速度在 Newton 上稳定在
+   20.00 rad/s，在 PhysX 上则稳定在 12.56 rad/s。
+   Newton 的 MuJoCo 求解器将 `joint_velocity_limit` 标记为不支持，
+   因此这可能是已知限制。PhysX 会限速且不发出提示。
    使用 Newton 时，驱动程序必须自行限制速度。
-   （[#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55)）
+   （[#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55)、
+   [IsaacSim#978](https://github.com/isaac-sim/IsaacSim/issues/978)）
 
-这两项观察结果尚未确认，正在上述议题中验证，以便向上游报告。
+这两个问题都已通过最小复现示例复现，并已报告给上游。
+验证结果记录在上述 isaac_physics_test 议题中。
 插件保留内置连接，只会发出警告，不会规避这些问题。
 这一决定记录在 [#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31) 中。
 

@@ -59,18 +59,24 @@ NVIDIA Isaac ROS（`isaac_ros_*`）とは別のプロジェクトです。
 
 ## 既知のアップストリームの問題
 
-1. `IsaacArticulationController` のドキュメントでは直動ジョイントの位置と速度の
-   目標値の単位はそれぞれ m と m/s ですが、ステージ単位で適用するように見えます。
+1. `IsaacArticulationController` は直動ジョイントの位置と速度の指令値を
+   ステージ単位で適用します。ドキュメントに記載されている単位は、それぞれ m と m/s です。
+   `metersPerUnit = 0.01` の場合、0.5 m/s の指令は 0.005 m/s、
+   0.3 m の指令は 0.003 m として適用されます。PhysX と Newton の両方で発生します。
    メートル単位のステージ（`metersPerUnit = 1`）を使用してください。
-   （[#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54)）
-2. Newton は設定された `maxJointVelocity` を適用しないように見えます。
-   Newton の不具合か、まだ対応していない機能である可能性があります。
-   PhysX は通知なしで速度を制限します。
+   （[#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54)、
+   [IsaacSim#977](https://github.com/isaac-sim/IsaacSim/issues/977)）
+2. Newton は設定された `maxJointVelocity` を適用しません。Newton は USD から
+   12.56 rad/s の上限を読み取りますが、20 rad/s を指令すると、速度は Newton では
+   20.00 rad/s、PhysX では 12.56 rad/s に落ち着きます。
+   Newton の MuJoCo ソルバーでは `joint_velocity_limit` が未対応とされているため、
+   既知の制限である可能性があります。PhysX は通知なしで速度を制限します。
    Newton を使用する場合、ドライバー側で速度を制限する必要があります。
-   （[#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55)）
+   （[#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55)、
+   [IsaacSim#978](https://github.com/isaac-sim/IsaacSim/issues/978)）
 
-観察されたこの 2 つの挙動は未確認で、アップストリームへの報告に向けて
-上記の issue で検証を進めています。
+どちらの問題も最小構成の再現例で再現し、アップストリームに報告済みです。
+検証結果は、上記の isaac_physics_test の issue に記録されています。
 プラグインは組み込みの接続を維持して警告のみを出し、回避処理は行いません。
 この判断は [#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31) に記録されています。
 

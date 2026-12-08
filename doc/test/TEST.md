@@ -110,7 +110,8 @@ the Python import path. pytest-cov reports missing lines for
 | `test_qos_profile_json` | QoS settings serialize to the bridge's JSON format |
 | `test_plan_rate_defaults_to_every_playback_tick` | Every sensor kind defaults to playback tick with no requested rate |
 | `test_plan_rate_selects_trigger_and_step` | Compares playback and physics for IMUs, favors playback on ties, and accepts exactly 5% rate error |
-| `test_plan_rate_warns_when_requested_rate_cannot_be_met` | Names the selected source when its rate is too low and warns about errors above 5%, including a 24 Hz camera that achieves 20 Hz with step 3 |
+| `test_plan_rate_warns_when_requested_rate_cannot_be_met` | Warns about source rates below the request and errors above 5%, including a 24 Hz camera that achieves 20 Hz with step 3 |
+| `test_plan_rate_warning_names_each_limiting_rate` | Checks limiting source names and Hz values for both IMU trigger choices and both camera kinds, with a physics-step configuration hint when physics limits the IMU rate |
 | `test_plan_rate_rejects_lidar_publish_rate` | Both RTX LiDAR kinds reject requested publish rates |
 | `test_topic_names` | Sensor kinds produce the expected topic suffixes under normalized namespaces |
 | `test_build_specs` | Each kind produces the expected ROS message, topics, and helper settings |

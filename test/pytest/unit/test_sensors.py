@@ -155,6 +155,49 @@ def test_plan_rate_warns_when_requested_rate_cannot_be_met(
         assert "hz" in warning
 
 
+@pytest.mark.parametrize(
+    ("kind", "rate", "render", "physics", "trigger", "achieved", "render_limits", "physics_limits"),
+    [
+        (SensorKind.IMU, 200, 60, 60, "playback_tick", 60, True, True),
+        (SensorKind.IMU, 200, 60, 195, "physics_step", 195, True, True),
+        (SensorKind.IMU, 100, 80, 150, "playback_tick", 80, True, False),
+        (SensorKind.IMU, 100, 190, 99, "physics_step", 99, False, True),
+        (SensorKind.CAMERA, 120, 60, 200, "playback_tick", 60, True, False),
+        (SensorKind.DEPTH_CAMERA, 62, 60, 30, "playback_tick", 60, True, False),
+    ],
+    ids=[
+        "imu-both-playback",
+        "imu-both-physics",
+        "imu-render-only",
+        "imu-physics-only",
+        "camera-render-only",
+        "depth-camera-render-only",
+    ],
+)
+def test_plan_rate_warning_names_each_limiting_rate(
+    kind, rate, render, physics, trigger, achieved, render_limits, physics_limits
+):
+    plan = sensors.plan_rate(kind, rate, render_hz=render, physics_hz=physics)
+
+    assert (plan.trigger, plan.step) == (trigger, 1)
+    assert plan.achieved_hz == pytest.approx(achieved)
+    assert plan.warning
+    assert plan.warning.startswith(f"{kind.value} requested {rate:g} Hz, estimated {achieved:g} Hz")
+    warning = plan.warning
+    if render_limits:
+        assert f"render rate {render:g} Hz" in warning
+    else:
+        assert "render" not in warning
+    if physics_limits:
+        assert f"physics rate {physics:g} Hz" in warning
+        assert "sensors.physics_hz" in warning
+        assert "physics-step trigger" in warning
+    else:
+        assert "physics" not in warning
+    if render_limits and physics_limits:
+        assert "both below the requested rate" in warning
+
+
 @pytest.mark.parametrize("kind", [SensorKind.LIDAR_2D, SensorKind.LIDAR_3D])
 def test_plan_rate_rejects_lidar_publish_rate(kind):
     with pytest.raises(ValueError):

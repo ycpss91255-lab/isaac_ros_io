@@ -180,12 +180,22 @@ def plan_rate(
 
     limit = None
     if source_hz < rate_hz:
-        if trigger == "physics_step":
-            limit = "physics rate must be at least the requested rate"
-        elif kind in _CAMERAS:
-            limit = "camera publish rate cannot exceed the render rate"
+        render_limits = render_hz < rate_hz
+        physics_limits = kind == SensorKind.IMU and physics_hz < rate_hz
+        if render_limits and physics_limits:
+            limit = (
+                f"render rate {render_hz:g} Hz and physics rate {physics_hz:g} Hz "
+                "are both below the requested rate"
+            )
+        elif physics_limits:
+            limit = f"physics rate {physics_hz:g} Hz is below the requested rate"
         else:
-            limit = "render rate must be at least the requested rate"
+            limit = f"render rate {render_hz:g} Hz is below the requested rate"
+        if physics_limits:
+            limit += (
+                ". Set sensors.physics_hz or the authored physics rate to at least "
+                "the requested rate for the physics-step trigger"
+            )
 
     warning = None
     if limit or error > 0.05:

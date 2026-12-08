@@ -119,6 +119,8 @@ the Python import path. pytest-cov reports missing lines for
 | `test_wall_timeout` | Applies the default wall timeout formula or an explicit override |
 | `test_loop_state` | Classifies progress and gives completion priority over timeout |
 | `test_format_status` | Formats a single prefixed JSON line with sorted keys |
+| `test_run_playback_order[newton]` | Starts the app, attaches the robot, enables warm start through the default callback API, applies all playback settings, plays, steps, and closes with code 0 in order |
+| `test_run_playback_order[physx]` | Starts the app, attaches the robot, applies all playback settings, plays, steps, and closes with code 0 in order without enabling warm start |
 | `test_import_does_not_load_host_or_runtime_modules` | Imports the runner without loading simulation or ROS modules |
 
 ### test/pytest/unit/test_ros_receiver.py

@@ -16,6 +16,7 @@
 - Consolidated CI into `main.yaml` with a single required `ci-rollup` check and a `merge_group` trigger. Enabled `free_disk_space` and `disable_cache` for the Isaac Sim build (#22).
 - Exposed Isaac Sim's bundled OpenUSD (`omni.usd.libs`) to pytest in `devel-test` so the drive-mode USD tests run instead of being skipped (#24).
 - Copied `test/integration/` into `devel-test` for the unit tests (#29).
+- Updated the integration runner to enable Newton warm start through `SimulationManager.enable_default_callbacks(enable_warm_start=True)` in place of the deprecated `enable_warm_start_callback`, with a unit test covering the run order (#29).
 - Added `core_io.publish_every_n_steps` decimation via `IsaacSimulationGate` for `/clock` and `/joint_states`, registered the relay through `SimulationManager` with `PHYSICS_PRE_STEP` for both PhysX and Newton, and converted prismatic velocity limits to m/s using the stage's `metersPerUnit` (#25).
 
 ### Fixed

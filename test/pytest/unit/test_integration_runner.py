@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -283,6 +284,105 @@ def test_format_status(runner):
     assert line.splitlines() == [line]
     assert json.loads(line[len(prefix):]) == expected
     assert line == prefix + json.dumps(expected, sort_keys=True)
+
+
+@pytest.mark.parametrize(
+    ("engine", "callback_calls"),
+    [
+        ("newton", [("enable_default_callbacks", {"enable_warm_start": True})]),
+        ("physx", []),
+    ],
+    ids=["newton", "physx"],
+)
+def test_run_playback_order(runner, usd_file, monkeypatch, engine, callback_calls):
+    calls = []
+    updates = 0
+
+    class SimulationApp:
+        def __init__(self, config):
+            calls.append(("SimulationApp", config))
+
+        def is_running(self):
+            return updates < 3
+
+        def update(self):
+            nonlocal updates
+            updates += 1
+            calls.append(("update",))
+
+        def close(self, *, exit_code):
+            calls.append(("close", exit_code))
+
+    class SimulationManager:
+        @classmethod
+        def get_active_physics_engine(cls):
+            return engine
+
+        @classmethod
+        def enable_default_callbacks(cls, **kwargs):
+            calls.append(("enable_default_callbacks", kwargs))
+
+        @classmethod
+        def enable_warm_start_callback(cls, *args, **kwargs):
+            pytest.fail("run() called the deprecated enable_warm_start_callback")
+
+    settings = SimpleNamespace(set=lambda key, value: calls.append(("set", key, value)))
+    timeline = SimpleNamespace(
+        set_looping=lambda looping: None,
+        set_end_time=lambda end_time: None,
+        get_current_time=lambda: updates * 0.02,
+    )
+    prim = SimpleNamespace(IsValid=lambda: True)
+    stage = SimpleNamespace(GetPrimAtPath=lambda path: prim)
+
+    def install_module(name, *, package=False, **attributes):
+        module = ModuleType(name)
+        module.__dict__.update(attributes)
+        if package:
+            module.__path__ = []
+        monkeypatch.setitem(sys.modules, name, module)
+        parent, _, child = name.rpartition(".")
+        if parent:
+            setattr(sys.modules[parent], child, module)
+
+    install_module("isaacsim", package=True, SimulationApp=SimulationApp)
+    install_module("isaacsim.core", package=True)
+    install_module("isaacsim.core.simulation_manager", SimulationManager=SimulationManager)
+    install_module("carb", package=True)
+    install_module("carb.settings", get_settings=lambda: settings)
+    install_module("omni", package=True)
+    install_module("omni.timeline", get_timeline_interface=lambda: timeline)
+    install_module("isaacsim.core.experimental", package=True)
+    install_module("isaacsim.core.experimental.utils", package=True)
+    install_module("isaacsim.core.experimental.utils.app", play=lambda: calls.append(("play",)))
+    install_module(
+        "isaac_ros_io",
+        attach=lambda *args: calls.append(("attach", *args)),
+    )
+    monkeypatch.setattr(runner, "_open_stage", lambda app, usd_path: stage)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+
+    args = runner.parse_args(
+        ["--usd", str(usd_file), "--robot-prim", "/Robot", "--engine", engine, "--seconds", "0.05"]
+    )
+    app_config = {
+        "headless": True,
+        "extra_args": runner.build_kit_args(engine, runner.load_plugin_kit_args(args.plugin_toml)),
+    }
+    attach_config = {"usd_path": str(usd_file.resolve()), "robot_prim": "/Robot"}
+
+    assert runner.run(args) == runner.EXIT_OK
+    assert calls == [
+        ("SimulationApp", app_config),
+        ("attach", stage, "/Robot", attach_config),
+        *callback_calls,
+        *(("set", key, value) for key, value in runner.play_settings().items()),
+        ("play",),
+        ("update",),
+        ("update",),
+        ("update",),
+        ("close", 0),
+    ]
 
 
 def test_import_does_not_load_host_or_runtime_modules():

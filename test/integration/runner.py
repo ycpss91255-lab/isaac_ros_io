@@ -184,7 +184,11 @@ def run(args) -> int:
 
         isaac_ros_io.attach(stage, args.robot_prim, config)
         if args.engine == "newton":
-            SimulationManager.enable_warm_start_callback(True)
+            # Isaac Sim 6.2 (isaacsim.core.simulation_manager 1.8.0) deprecates
+            # enable_warm_start_callback in favor of enable_default_callbacks.
+            # enable_warm_start=True re-arms the same timeline PLAY subscription
+            # that initializes Newton physics, so call it before play().
+            SimulationManager.enable_default_callbacks(enable_warm_start=True)
 
         timeline = _play()
         sim_time, wall_elapsed, updates = _step(

@@ -64,20 +64,28 @@ the Python import path. pytest-cov reports missing lines for
 | `test_parse_rejects_non_mapping` | Rejects core I/O settings supplied as a non-mapping |
 | `test_parse_rejects_duplicate_topics` | Requires three distinct topics |
 | `test_build_wheel_graph` | Checks both triggers, the four direct command connections, the robot path, and default publishing without a gate |
+| `test_build_targets_explicit_articulation_root` | Targets the joint reader and articulation controller at the supplied root |
 | `test_build_gates_publishers_by_step_count` | Checks both triggers with and without the clock. The gate decimates publishing while both command nodes run directly from the trigger |
 | `test_build_mixed_graph_sorts_command_joints` | Sorts driven joints in the graph spec and leaves the controller's joint names connected to the subscriber |
 | `test_build_omits_disabled_nodes` | Omits clock or command nodes and their wiring when disabled or unnecessary |
 | `test_build_uses_configured_topics_queue_and_path` | Applies configured topics, queue sizes, and graph path to the spec |
 | `test_build_rejects_invalid_robot_prim` | Rejects invalid robot prim paths |
+| `test_build_rejects_invalid_articulation_root` | Rejects invalid articulation root paths and names the invalid argument |
 | `test_apply_graph_edits_once` | Applies each pipeline stage in one edit, converts the target, and returns the edit result |
 | `test_apply_graph_default_target_requires_usdrt` | Raises an import error before editing when the default target converter lacks `usdrt` |
 | `test_core_graph_data_classes_are_frozen` | Config and graph spec reject field reassignment |
+| `test_find_articulation_root_prefers_robot_prim` | Uses the robot prim when it and a descendant have ArticulationRootAPI |
+| `test_find_articulation_root_finds_nested_root` | Finds a nested root when joints are in a sibling Physics scope |
+| `test_find_articulation_root_rejects_missing_robot_prim` | Reports the missing robot prim path |
+| `test_find_articulation_root_rejects_missing_api` | Raises an error when the robot subtree has no ArticulationRootAPI |
+| `test_find_articulation_root_lists_multiple_roots` | Reports both paths when the robot subtree has two candidate roots |
 | `test_velocity_limits_reads_finite_authored_limits_under_root` | Reads finite nonnegative authored limits for revolute and prismatic joints under the articulation root |
 | `test_velocity_limits_rejects_invalid_root` | Rejects a missing articulation root |
 | `test_setup_core_io_rejects_invalid_config_before_accessing_graph` | Rejects invalid settings before using the graph API |
 | `test_startup_warnings_prismatic_stage_units` | Warns for prismatic joints on non-metre stages, lists only joints under the root in sorted order, and verifies USD stays unchanged |
 | `test_startup_warnings_newton_authored_velocity_limits` | Warns only on Newton with finite authored limits and lists affected joints in sorted order |
-| `test_startup_warnings_handles_failing_engine_getter` | Treats failures from either engine getter as an unknown engine |
+| `test_startup_warnings_handles_failing_engine_getter` | Suppresses Newton warnings for a wheel with an authored limit in the sibling Physics scope when either engine getter fails |
 | `test_startup_warnings_passive_joints` | Lists passive joints in sorted order and explains they do not respond to command messages |
-| `test_startup_warnings_order` | Returns the prismatic, Newton, and passive warnings in that order |
-| `test_setup_core_io_applies_graph_and_logs_warnings` | Installs the graph, logs and returns warnings from default or injected engine detection, logs graph details, and registers no callback |
+| `test_startup_warnings_order` | Returns the prismatic, Newton, and passive warnings for joints in the sibling Physics scope in that order |
+| `test_setup_core_io_applies_graph_and_logs_warnings` | Installs the graph with the nested articulation root, logs its path, logs and returns warnings for sibling Physics joints using either engine getter, and registers no callback |
+| `test_setup_core_io_warns_for_prismatic_joint_in_sibling_scope` | Reports a prismatic joint in the sibling Physics scope during setup on a non-metre stage |

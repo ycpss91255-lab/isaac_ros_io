@@ -18,6 +18,7 @@
 - Wired `/joint_command` directly from Isaac Sim's built-in `ROS2SubscribeJointState` to `IsaacArticulationController`. At attach, warn about prismatic joints on non-metre stages, authored `maxJointVelocity` limits ignored by Newton, and passive joints (#31).
 
 ### Fixed
+- Core I/O now targets the USD articulation root for joint state reads and commands while discovering joints throughout the robot prim subtree (#25).
 - `/joint_states` publishes prismatic positions and velocities in SI via `stageMetersPerUnit` (#25).
 
 ### Removed

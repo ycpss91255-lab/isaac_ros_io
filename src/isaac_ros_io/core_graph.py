@@ -1,11 +1,15 @@
 """Build the core ROS 2 OmniGraph using Isaac Sim's built-in command wiring.
 
+The robot prim defines the subtree for joint discovery and startup warnings.
+The controller's robotPath and the joint reader target the articulation root
+on or below that prim.
+
 As in Isaac Sim's own graphs, the trigger runs ROS2SubscribeJointState and
 IsaacArticulationController directly. The subscriber connects jointNames,
-positionCommand, velocityCommand, and effortCommand to the controller,
-whose robotPath points to the articulation. Commands pass through unchanged
-on every trigger step. The controller leaves targets unchanged for NaN
-entries, and empty arrays before the first message apply no command.
+positionCommand, velocityCommand, and effortCommand to the controller.
+Commands pass through unchanged on every trigger step. The controller
+leaves targets unchanged for NaN entries, and empty arrays before the first
+message apply no command.
 
 The default OnPhysicsStep trigger uses an on-demand graph (isaac#417).
 Physics-step execution and a queue size of one favor fresh samples
@@ -129,11 +133,18 @@ class GraphSpec:
 
 
 def build_core_graph_spec(
-    robot_prim: str, modes: Mapping[str, JointMode], cfg: CoreIoConfig
+    robot_prim: str,
+    modes: Mapping[str, JointMode],
+    cfg: CoreIoConfig,
+    *,
+    articulation_root: str | None = None,
 ) -> GraphSpec:
     """Build the graph description from settings and classified joints."""
 
     _validate_prim_path(robot_prim, "robot_prim")
+    if articulation_root is None:
+        articulation_root = robot_prim
+    _validate_prim_path(articulation_root, "articulation_root")
     command_joints = tuple(sorted(name for name, mode in modes.items() if mode != JointMode.PASSIVE))
     physics_step = cfg.trigger == "physics_step"
     exec_source = "tick.outputs:step" if physics_step else "tick.outputs:tick"
@@ -179,7 +190,7 @@ def build_core_graph_spec(
             (f"joint_command.outputs:{name}", f"articulation.inputs:{name}")
             for name in ("jointNames", "positionCommand", "velocityCommand", "effortCommand")
         )
-        values.append(("articulation.inputs:robotPath", robot_prim))
+        values.append(("articulation.inputs:robotPath", articulation_root))
     for node, topic in topics.items():
         nodes.append((node, NODE_TYPES[node]))
         connections.append(("context.outputs:context", f"{node}.inputs:context"))
@@ -193,7 +204,7 @@ def build_core_graph_spec(
         pipeline_stage="on_demand" if physics_step else "simulation",
         nodes=tuple(nodes),
         values=tuple(values),
-        targets=(("read_joints.inputs:prim", robot_prim),),
+        targets=(("read_joints.inputs:prim", articulation_root),),
         connections=tuple(connections),
         command_joints=command_joints,
     )
@@ -229,6 +240,31 @@ def apply_graph(spec: GraphSpec, og, *, make_target=None):
             keys.CONNECT: list(spec.connections),
         },
     )
+
+
+def find_articulation_root(stage, robot_prim: str) -> str:
+    """Return the robot prim or its sole descendant with ArticulationRootAPI."""
+
+    from pxr import Usd, UsdPhysics
+
+    _validate_prim_path(robot_prim, "robot_prim")
+    robot = stage.GetPrimAtPath(robot_prim)
+    if not robot:
+        raise ValueError(f"Robot prim does not exist: {robot_prim}")
+    if robot.HasAPI(UsdPhysics.ArticulationRootAPI):
+        return robot_prim
+
+    roots = [
+        str(prim.GetPath()) for prim in Usd.PrimRange(robot)
+        if prim.HasAPI(UsdPhysics.ArticulationRootAPI)
+    ]
+    if not roots:
+        raise ValueError(f"No prim with ArticulationRootAPI under robot prim {robot_prim}")
+    if len(roots) > 1:
+        raise ValueError(
+            f"Multiple articulation roots under robot prim {robot_prim}: {', '.join(roots)}"
+        )
+    return roots[0]
 
 
 def _resolve_articulation_root(stage, articulation_root_path):
@@ -332,8 +368,9 @@ def setup_core_io(
     """Read the USD articulation, install the graph, and log startup warnings."""
 
     cfg = parse_core_config(config)
+    articulation_root = find_articulation_root(stage, robot_prim)
     modes = joint_modes(stage, robot_prim)
-    spec = build_core_graph_spec(robot_prim, modes, cfg)
+    spec = build_core_graph_spec(robot_prim, modes, cfg, articulation_root=articulation_root)
     if og is None:
         import omni.graph.core as og
 
@@ -344,8 +381,10 @@ def setup_core_io(
         logger.warning(warning)
 
     logger.info(
-        "Core I/O graph %s (clock=%s, joint_states=%s, joint_command=%s) with %d command joints",
-        spec.graph_path, cfg.clock_topic, cfg.joint_states_topic, cfg.joint_command_topic,
+        "Core I/O graph %s (articulation_root=%s, clock=%s, joint_states=%s, joint_command=%s)"
+        " with %d command joints",
+        spec.graph_path, articulation_root, cfg.clock_topic, cfg.joint_states_topic,
+        cfg.joint_command_topic,
         len(spec.command_joints),
     )
     return CoreIo(spec, warnings)

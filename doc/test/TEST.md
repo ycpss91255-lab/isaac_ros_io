@@ -154,7 +154,10 @@ the Python import path. pytest-cov reports missing lines for
 | `test_setup_sensor_io_disabled_skips_discovery` | Disabled setup logs at INFO and returns an empty list without discovery or a warning about source rate overrides |
 | `test_setup_sensor_io_logs_empty_discovery_without_applying` | Empty discovery logs the robot prim at INFO and skips graph creation even with topic overrides |
 | `test_setup_sensor_io_applies_overrides_and_uses_supplied_logger` | Setup forwards discovery and graph options, applies overridden specs, and logs the publisher count and topics through the supplied logger |
-| `test_setup_sensor_io_rejects_invalid_rate_overrides` | Unknown names and LiDAR name overrides are rejected before graph creation |
+| `test_setup_sensor_io_camera_kind_rate_ignores_lidar_named_camera` | A 30 Hz camera kind rate applies to the front camera while a LiDAR named `camera` keeps its default trigger and no publish rate override |
+| `test_setup_sensor_io_imu_kind_rate_ignores_camera_named_imu` | A 100 Hz IMU kind rate applies to `imu_link` and leaves the camera named `imu` without a publish rate override |
+| `test_setup_sensor_io_name_rate_takes_precedence_over_kind_rate` | The front camera uses its 30 Hz name override while the rear camera uses the 15 Hz camera kind rate |
+| `test_setup_sensor_io_rejects_invalid_rate_overrides` | A rate key for an unknown sensor and a rate key naming the discovered LiDAR raise their respective errors before graph creation |
 | `test_setup_sensor_io_resolves_rates_and_logs_plan` | Name overrides take precedence over kind rates, injected providers supply live rates, and plans are logged at INFO |
 | `test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning` | Configured source rates bypass providers and a 24 Hz camera request logs a 20 Hz estimate |
 | `test_setup_sensor_io_warns_and_falls_back_to_60_hz` | Failed or nonpositive render and physics queries log the fallback and use 60 Hz |

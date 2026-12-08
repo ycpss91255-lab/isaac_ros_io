@@ -5,8 +5,13 @@ accepts enabled (True by default), namespace (empty by default), topics
 (absolute ROS 2 topic overrides keyed by sensor name), graph_root (defaults
 to /World/isaac_ros_io/sensors), and default_width (defaults to 1280 pixels
 for RGB cameras). Sensor topics must not collide with core I/O topics.
-The optional rates mapping sets camera and IMU publish rates in Hz by sensor
-name or kind (camera, depth_camera, imu), with names taking precedence.
+The optional rates mapping sets camera and IMU publish rates in Hz. Keys
+equal to SensorKind values are reserved for kind overrides. The camera,
+depth_camera, and imu keys apply only to sensors of their respective kinds.
+The lidar_2d and lidar_3d keys are rejected. All other keys target discovered
+sensors by name and are rejected if the name is unknown or names a LiDAR.
+A name override takes precedence over a kind override. A sensor named imu,
+for example, can receive a rate only through the key for its own kind.
 Optional render_hz and physics_hz override live rates used for planning.
 When sensor I/O is enabled and rates is empty, setup warns before discovery
 if either override is set.
@@ -30,6 +35,7 @@ _LOGGER = logging.getLogger(__name__)
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _ABSOLUTE_TOPIC = re.compile(r"(?:/[A-Za-z_][A-Za-z0-9_]*)+")
 _LIDAR_KINDS = (sensors.SensorKind.LIDAR_2D, sensors.SensorKind.LIDAR_3D)
+_KIND_RATE_KEYS = frozenset(kind.value for kind in sensors.SensorKind)
 
 
 def _validate_hz(value: Any, label: str) -> None:
@@ -242,13 +248,14 @@ def setup_sensor_io(
             )
 
     found = sensors.discover_sensors(stage, robot_prim, default_width=config.default_width)
-    if config.rates:
-        known_keys = {sensor.name for sensor in found} | set(sensors.SensorKind)
-        for key in config.rates:
-            if key not in known_keys:
+    name_rates = {key: rate for key, rate in config.rates.items() if key not in _KIND_RATE_KEYS}
+    if name_rates:
+        sensor_names = {sensor.name for sensor in found}
+        for key in name_rates:
+            if key not in sensor_names:
                 raise ValueError(f"Rate override for unknown sensor {key!r}")
         for sensor in found:
-            if sensor.name in config.rates and sensor.kind in _LIDAR_KINDS:
+            if sensor.name in name_rates and sensor.kind in _LIDAR_KINDS:
                 raise ValueError(f"The RTX LiDAR owns its publish rate: {sensor.name!r}")
     if not found:
         logger.info("No sensors found under %s", robot_prim)
@@ -267,7 +274,7 @@ def setup_sensor_io(
             logger,
         )
         for index, spec in enumerate(specs):
-            rate = config.rates.get(spec.name, config.rates.get(spec.kind))
+            rate = name_rates.get(spec.name, config.rates.get(spec.kind))
             if rate is None:
                 continue
             plan = sensors.plan_rate(spec.kind, rate, render_hz=render, physics_hz=physics)

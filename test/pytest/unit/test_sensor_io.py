@@ -348,22 +348,98 @@ def test_setup_sensor_io_applies_overrides_and_uses_supplied_logger(
             assert spec.info_topic in messages
 
 
+@pytest.fixture
+def rate_stage():
+    pytest.importorskip("pxr", reason="pxr (OpenUSD) not importable in this interpreter")
+    from pxr import Usd, UsdGeom
+
+    stage = Usd.Stage.CreateInMemory()
+    UsdGeom.Xform.Define(stage, ROBOT)
+    return stage
+
+
+def define_scan(stage, name):
+    from pxr import Sdf
+
+    lidar = stage.DefinePrim(f"{ROBOT}/{name}", "OmniLidar")
+    lidar.SetMetadata(
+        "apiSchemas", Sdf.TokenListOp.CreateExplicit(["OmniSensorGenericLidarCoreAPI"])
+    )
+    lidar.CreateAttribute("omni:sensor:Core:scanRateBaseHz", Sdf.ValueTypeNames.UInt).Set(10)
+    lidar.CreateAttribute(
+        "omni:sensor:Core:emitterState:s001:elevationDeg", Sdf.ValueTypeNames.FloatArray
+    ).Set([0.0])
+
+
+def test_setup_sensor_io_camera_kind_rate_ignores_lidar_named_camera(sensor_io, rate_stage):
+    from pxr import UsdGeom
+
+    define_scan(rate_stage, "camera")
+    UsdGeom.Camera.Define(rate_stage, f"{ROBOT}/front")
+    config = sensor_io.SensorIoConfig(rates={"camera": 30}, render_hz=60, physics_hz=200)
+
+    specs = {
+        spec.name: spec
+        for spec in sensor_io.setup_sensor_io(rate_stage, ROBOT, config, og=FakeOg())
+    }
+
+    assert specs["front"].publish_hz == 30
+    lidar = specs["camera"]
+    assert lidar.kind == SensorKind.LIDAR_2D
+    assert (lidar.publish_hz, lidar.trigger, lidar.step) == (None, "playback_tick", 1)
+
+
+def test_setup_sensor_io_imu_kind_rate_ignores_camera_named_imu(sensor_io, rate_stage):
+    from pxr import UsdGeom
+
+    UsdGeom.Camera.Define(rate_stage, f"{ROBOT}/imu")
+    rate_stage.DefinePrim(f"{ROBOT}/imu_link", "IsaacImuSensor")
+    config = sensor_io.SensorIoConfig(rates={"imu": 100}, render_hz=60, physics_hz=200)
+
+    specs = {
+        spec.name: spec
+        for spec in sensor_io.setup_sensor_io(rate_stage, ROBOT, config, og=FakeOg())
+    }
+
+    assert specs["imu_link"].publish_hz == 100
+    assert specs["imu"].publish_hz is None
+
+
+def test_setup_sensor_io_name_rate_takes_precedence_over_kind_rate(sensor_io, rate_stage):
+    from pxr import UsdGeom
+
+    UsdGeom.Camera.Define(rate_stage, f"{ROBOT}/front")
+    UsdGeom.Camera.Define(rate_stage, f"{ROBOT}/rear")
+    config = sensor_io.SensorIoConfig(
+        rates={"camera": 15, "front": 30}, render_hz=60, physics_hz=200
+    )
+
+    specs = sensor_io.setup_sensor_io(rate_stage, ROBOT, config, og=FakeOg())
+
+    assert {spec.name: spec.publish_hz for spec in specs} == {"front": 30, "rear": 15}
+
+
 @pytest.mark.parametrize(
     ("key", "message"),
-    [("missing_sensor", r"missing_sensor"), ("scan", r"(?i)RTX.*LiDAR.*rate")],
+    [
+        ("missing_sensor", "Rate override for unknown sensor 'missing_sensor'"),
+        ("scan", "The RTX LiDAR owns its publish rate"),
+    ],
 )
-def test_setup_sensor_io_rejects_invalid_rate_overrides(sensor_io, found, monkeypatch, key, message):
+def test_setup_sensor_io_rejects_invalid_rate_overrides(
+    sensor_io, rate_stage, monkeypatch, key, message
+):
     def apply(*args, **kwargs):
         pytest.fail("An invalid rate override must prevent applying sensor specs")
 
-    monkeypatch.setattr(sensor_io.sensors, "discover_sensors", lambda *args, **kwargs: found)
+    define_scan(rate_stage, "scan")
     monkeypatch.setattr(sensor_io.sensors, "apply_specs", apply)
     cfg = sensor_io.parse_sensor_config({"sensors": {
         "rates": {key: 10}, "render_hz": 60, "physics_hz": 200,
     }})
 
     with pytest.raises(ValueError, match=message):
-        sensor_io.setup_sensor_io(object(), "/World/robot", cfg, og=object())
+        sensor_io.setup_sensor_io(rate_stage, ROBOT, cfg, og=FakeOg())
 
 
 @pytest.fixture

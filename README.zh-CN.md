@@ -1,105 +1,120 @@
 # isaac_ros_io
 
-Isaac Sim 的 ROS 2 I/O 插件。负责仿真的全部 ROS 2 输入与输出：`/clock`、
-`/joint_states`、`/joint_command`，以及
-传感器（相机、LiDAR、IMU），以 `isaacsim.ros2.bridge` 的 OmniGraph 节点构建。
-isaac repo 本身不涉及 ROS，在 play 前调用本插件。
+Isaac Sim 的 ROS 2 I/O 插件，负责仿真的所有 ROS 2 输入和输出。
+它通过 `isaacsim.ros2.bridge` 的 OmniGraph 节点连接
+`/clock`、`/joint_states`、`/joint_command` 和传感器 I/O（相机、激光雷达、IMU）。
+isaac 宿主会在开始播放前调用此插件。
 
-请勿与 NVIDIA Isaac ROS（`isaac_ros_*`）混淆。
+本项目与 NVIDIA Isaac ROS（`isaac_ros_*`）是两个不同的项目。
 
-## 特性
+## 功能
 
-- **使用 Isaac Sim 原生 ROS 2 bridge。** 所有 ROS 2 话题均使用
-  `isaacsim.ros2.bridge` 的 OmniGraph 节点。插件不会在 Kit 内加载
-  `rclpy`，也不另行实现 ROS 节点。
-- **叠加式输出。** isaac 的 Python 输出 API 始终可用。挂载插件后会增加 ROS
-  输出。构建镜像时，在 isaac 的 `[plugins]` 中列出本插件即可选用 ROS 输出。
-  运行时开关 `ISAAC_OUTPUT_MODE` 已在
-  [isaac#597](https://github.com/ycpss91255-lab/isaac/issues/597) 中移除。
-- **ROS 由插件负责。** isaac 本身不含 ROS 代码或配置。话题与 QoS 配置都在
-  本仓库，DDS profile 和 ROS 环境配置也由本仓库负责。集成接口仅包括
-  `ISAAC_IO_PLUGIN`（`attach(stage, robot_prim, config)`）和 `plugin.toml`。
-  目前唯一的 Fast DDS profile 是 `seed/config/fastdds.xml` 中的种子版本。
-  DDS profile 的工作由
-  [#27](https://github.com/ycpss91255-lab/isaac_ros_io/issues/27) 跟踪。
-  `plugin.toml` 目前还没有 `[env]` 表，见
+- **Isaac Sim 原生 ROS 2 桥接。** 所有 ROS 2 话题都使用
+  `isaacsim.ros2.bridge` 的 OmniGraph 节点。插件不会在 Kit 中加载
+  `rclpy`，也不会实现独立的 ROS 节点。
+- **额外提供 ROS 输出。** isaac 的 Python 输出 API 始终可用。
+  挂载此插件后会增加 ROS 输出。计划在构建镜像时，通过在 isaac 的
+  `[plugins]` 中列出此插件来选择启用 ROS 输出，仍待
   [isaac#433](https://github.com/ycpss91255-lab/isaac/issues/433) 和
-  [isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)。
+  [base#2021](https://github.com/ycpss91255-lab/base/issues/2021) 完成。
+  运行时开关 `ISAAC_OUTPUT_MODE` 已在 [isaac#597](https://github.com/ycpss91255-lab/isaac/issues/597) 中移除。
+- **ROS 由插件负责。** isaac 本身不包含 ROS 代码或配置。
+  ROS 话题、QoS、DDS 配置文件和 ROS 环境配置均由本仓库管理。
+  集成接口仅包括 `ISAAC_IO_PLUGIN`（`attach(stage, robot_prim, config)`）
+  和 `plugin.toml`。目前唯一的 Fast DDS 配置文件是
+  `seed/config/fastdds.xml` 中的种子副本。DDS 配置文件的相关工作由
+  [#27](https://github.com/ycpss91255-lab/isaac_ros_io/issues/27) 跟踪。
+  `plugin.toml` 尚无 `[env]` 表（见
+  [isaac#433](https://github.com/ycpss91255-lab/isaac/issues/433) 和
+  [isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)）。
 
-## 为什么由本插件处理 `/joint_command`
+## 关节命令
 
-将 `ROS2SubscribeJointState` 直接连到 `IsaacArticulationController` 时，
-速度限制由物理后端处理。PhysX 会截断速度但不发出警告，Newton 则不限制速度。
-本插件在两个节点之间加入转发层，让两种后端以相同的方式处理命令。
+`/joint_command` 使用 Isaac Sim 内置的
+`ROS2SubscribeJointState` → `IsaacArticulationController` 连接。
+命令原样传递，插件不会筛选、限幅或转换命令。
+如果没有非被动关节，图中就不会创建命令订阅节点。
 
-- **字段选择。** 转发层按各关节的 USD DriveAPI 模式，仅应用对应字段
-  （`position`、`velocity` 或 `effort`）。收到被动关节的命令时会忽略并发出警告。
-  如果没有受驱动的关节，图中就不会创建命令订阅节点。
-- **速度限制。** 对于采用速度控制且在 USD 中设有有限、非负的
-  `physxJoint:maxJointVelocity` 的关节，正反两个方向的命令速度超出上限时，
-  转发层都会截到上限并记录警告。PhysX 和 Newton 使用相同的限速逻辑。
-- **单位。** ROS 关节命令采用 SI 单位。以 SI 单位完成限速后，转发层会按
-  `metersPerUnit` 将移动关节的位置和速度目标换算为 stage 单位，再写入控制器。
-  `effort` 原值直接传入，
-  不做换算，因此只有在米、千克单位的 stage 上才是 SI。
+对于以下情况，插件只在挂载时记录警告。
+当前使用的物理引擎仅在挂载时检测一次。
+
+- 如果场景的 `metersPerUnit` 与 1 不相等（按数值是否接近判断），
+  且 articulation 包含移动关节，`IsaacArticulationController` 会以场景单位
+  应用移动关节的位置和速度目标值。`/joint_states` 以 SI 单位发布。
+- 如果当前使用 Newton，且关节在 USD 中显式设置了有限且非负的
+  `physxJoint:maxJointVelocity`，Newton 不会应用该上限。
+  PhysX 会应用。
+- 被动关节没有 `DriveAPI`，因此不会响应 `/joint_command`。
+
+驱动程序只能发送与各关节 USD 驱动模式相符的字段
+（`position`、`velocity` 或 `effort`），并须跳过被动关节。
+
+## 已知的上游问题
+
+1. `IsaacArticulationController` 的文档标明移动关节的位置和速度命令
+   分别使用 m 和 m/s，实际却以场景单位应用。请使用以米为单位的场景
+   （`metersPerUnit = 1`）。
+2. Newton 不会应用 `maxJointVelocity`，PhysX 则会限速且不发出提示。
+   使用 Newton 时，驱动程序必须自行限制速度。
+
+这两个问题正在 ycpss91255-lab/isaac_physics_test 中验证，以便向上游报告。
+插件只会发出警告，不会规避这些问题。
 
 ## 与 isaac 集成
 
-包含本插件的镜像计划采用以下集成流程：
+下图展示了包含此插件的镜像计划采用的集成流程。
 
 ```mermaid
 flowchart TD
-    A["Install the plugin by tag at image build time"] --> B["Set env before Kit boots (pending)"]
-    B --> C["Launch Kit with kit_args from plugin.toml"]
-    C --> D["Load the stage"]
-    D --> E["Host calls attach(stage, robot_prim, config) before play"]
-    E --> F["Build the core I/O graph"]
-    F --> G["Set up sensor publishers when enabled and sensors are found"]
+    A["Install the plugin by tag at image build time (pending: isaac#433, base#2021)"]
+    A --> B["Set env before Kit boots (pending: isaac#671)"]
+    B --> C["Launch Kit with kit_args from plugin.toml and resolve the entry point from plugin.toml (pending: isaac#670)"]
+    C --> D["Make the plugin importable (import path) (pending: isaac#670 discussion)"]
+    D --> E["Load the stage"]
+    E --> F["Host calls attach(stage, robot_prim, config) before play"]
+    F --> G["Build the core I/O graph"]
+    G --> H["Set up sensor publishers when enabled and sensors are found"]
 ```
 
-isaac 和 base 端尚待完成的事项：
+isaac 和 base 端还有以下待办事项。
 
-- [ycpss91255-lab/isaac#670](https://github.com/ycpss91255-lab/isaac/issues/670)
-- [ycpss91255-lab/isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)
-- [ycpss91255-lab/base#2021](https://github.com/ycpss91255-lab/base/issues/2021)
+- 在 isaac 端构建镜像时，按标签安装插件。
+  [isaac#433](https://github.com/ycpss91255-lab/isaac/issues/433)
+- 在 base 模板端构建镜像时，按标签安装插件。
+  [base#2021](https://github.com/ycpss91255-lab/base/issues/2021)
+- 从 `plugin.toml` 读取 `kit_args` 和入口点。导入路径也在同一议题中讨论。
+  [isaac#670](https://github.com/ycpss91255-lab/isaac/issues/670)
+- 在 Kit 启动前应用插件的环境变量。
+  [isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)
 
 ## 当前状态
 
-尚未发布。插件包位于 `src/isaac_ros_io/`，抽出的种子代码保留在
-`seed/`。开发镜像和冒烟测试已可使用。目标与验证项目见
-[#3](https://github.com/ycpss91255-lab/isaac_ros_io/issues/3)，插件接口见
-[#6](https://github.com/ycpss91255-lab/isaac_ros_io/issues/6)。
+尚未正式发布。插件包位于 `src/isaac_ros_io/`，
+提取出的种子代码位于 `seed/`。开发镜像和冒烟测试均已可用。
+目标和验证项见 [#3](https://github.com/ycpss91255-lab/isaac_ros_io/issues/3)，
+插件接口见 [#6](https://github.com/ycpss91255-lab/isaac_ros_io/issues/6)。
 
-## 依赖
+## 依赖项
 
 - Isaac Sim 6.x
 - ROS 2 Humble
-- `isaacsim.ros2.bridge` extension
-
-## 关节指令
-
-`/joint_command` 使用 Isaac Sim 内置的 `ROS2SubscribeJointState` → `IsaacArticulationController` 连线，原样传递指令。
-
-- 驱动程序只能发送与各关节 USD DriveAPI 模式匹配的字段，并跳过被动关节。
-- 场景采用米以外的单位时，直线关节的位置和速度指令须使用场景单位。控制器文档标为米和米每秒，实际采用场景单位。`/joint_states` 以 SI 单位发布。
-- 使用 Newton 时，驱动程序须自行遵守 USD 设置的 `maxJointVelocity`。场景采用非 SI 单位时，力和扭矩指令须使用场景单位。
-
-挂载时会针对非米制场景中的直线关节、Newton 忽略的速度上限，以及没有 DriveAPI 的被动关节发出警告。物理引擎仅在挂载时检测。
+- `isaacsim.ros2.bridge` 扩展
 
 ## 开发
 
-开发镜像通过 `ycpss91255-lab/base` 模板，以 NVIDIA 官方镜像
-`nvcr.io/nvidia/isaac-sim:6.2.0.1` 为基础。运行 `just docker build` 构建镜像，
-或运行 `just docker build test` 构建并运行冒烟测试。
+开发镜像通过 `ycpss91255-lab/base` 模板使用 NVIDIA 官方的
+`nvcr.io/nvidia/isaac-sim:6.2.0.1` 镜像。运行 `just docker build`
+可构建镜像，运行 `just docker build test` 则会构建镜像并运行冒烟测试。
 
 ## 来源
 
-从
+根据以下议题，从
 [ycpss91255-lab/isaac @ c068e3a](https://github.com/ycpss91255-lab/isaac/tree/c068e3a)
-根据 [issue #309](https://github.com/ycpss91255-lab/isaac/issues/309) 抽出。
-于 [#4](https://github.com/ycpss91255-lab/isaac_ros_io/issues/4) 由 `isaac_ros2` 更名为 `isaac_ros_io`。
+提取。[issue #309](https://github.com/ycpss91255-lab/isaac/issues/309)
+原名为 `isaac_ros2`，后来更名为 `isaac_ros_io`。
+[#4](https://github.com/ycpss91255-lab/isaac_ros_io/issues/4)
 
-各文件来源对照表见 [SOURCE.md](SOURCE.md)。
+各文件的来源见 [SOURCE.md](SOURCE.md)。
 
 ## 许可证
 

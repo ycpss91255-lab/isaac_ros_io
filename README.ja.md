@@ -1,110 +1,129 @@
 # isaac_ros_io
 
-Isaac Sim 向けの ROS 2 I/O プラグイン。シミュレーションの ROS 2 入出力をすべて
-担当する：`/clock`、`/joint_states`、`/joint_command`、およびセンサー（カメラ、LiDAR、IMU）。`isaacsim.ros2.bridge`
-の OmniGraph ノードで構築する。isaac repo 自体は ROS を扱わず、play 前に本
-プラグインを呼び出す。
+Isaac Sim 用の ROS 2 I/O プラグインです。シミュレーションのすべての
+ROS 2 入出力を担い、`isaacsim.ros2.bridge` の OmniGraph ノードを通じて
+`/clock`、`/joint_states`、`/joint_command`、
+センサー I/O（カメラ、LiDAR、IMU）を接続します。
+isaac ホストは再生前にこのプラグインを呼び出します。
 
-NVIDIA Isaac ROS（`isaac_ros_*`）とは別物。
+NVIDIA Isaac ROS（`isaac_ros_*`）とは別のプロジェクトです。
 
-## 特長
+## 機能
 
-- **Isaac Sim 標準の ROS 2 ブリッジ。** すべての ROS 2 トピックに
-  `isaacsim.ros2.bridge` の OmniGraph ノードを使用する。Kit 内で
-  `rclpy` を読み込まず、独自の ROS ノードも実装しない。
-- **既存の出力に ROS を追加。** isaac の Python 出力 API は常に利用できる。
-  本プラグインを接続すると ROS 出力が加わる。ROS 出力を使う場合は、イメージの
-  ビルド時に isaac の `[plugins]` に本プラグインを記載する。実行時の切り替えに
-  使われていた `ISAAC_OUTPUT_MODE` は
-  [isaac#597](https://github.com/ycpss91255-lab/isaac/issues/597) で削除された。
-- **ROS はプラグイン側で管理。** isaac 自体には ROS のコードや設定を含めない。
-  トピックと QoS の設定は本リポジトリにあり、DDS プロファイルと ROS の環境設定も
-  本リポジトリが担当する。連携インターフェースは `ISAAC_IO_PLUGIN`
-  （`attach(stage, robot_prim, config)`）と `plugin.toml` に限られる。
-  現時点で Fast DDS プロファイルはシードの `seed/config/fastdds.xml` のみ。
-  DDS プロファイルの作業は
-  [#27](https://github.com/ycpss91255-lab/isaac_ros_io/issues/27) で追跡している。
-  `plugin.toml` にはまだ `[env]` テーブルがない。
-  [isaac#433](https://github.com/ycpss91255-lab/isaac/issues/433) および
-  [isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671) を参照。
+- **Isaac Sim ネイティブの ROS 2 ブリッジ。** すべての ROS 2 トピックに
+  `isaacsim.ros2.bridge` の OmniGraph ノードを使用します。プラグインは
+  Kit 内で `rclpy` を読み込まず、独立した ROS ノードも実装しません。
+- **ROS 出力の追加。** isaac の Python 出力 API は常に利用できます。
+  このプラグインをアタッチすると ROS 出力が追加されます。イメージのビルド時に
+  isaac の `[plugins]` にプラグインを指定して ROS 出力を選択する予定です。
+  対応は [isaac#433](https://github.com/ycpss91255-lab/isaac/issues/433) と
+  [base#2021](https://github.com/ycpss91255-lab/base/issues/2021) の完了待ちです。
+  実行時の切り替えスイッチ `ISAAC_OUTPUT_MODE` は
+  [isaac#597](https://github.com/ycpss91255-lab/isaac/issues/597) で削除されました。
+- **ROS はプラグイン側で管理。** isaac 自体には ROS のコードや設定がありません。
+  ROS のトピック、QoS、DDS プロファイル、ROS の環境設定はこのリポジトリで管理します。
+  連携インターフェースは `ISAAC_IO_PLUGIN`
+  （`attach(stage, robot_prim, config)`）と `plugin.toml` に限られます。
+  Fast DDS プロファイルは `seed/config/fastdds.xml` にあるシードのコピーのみです。
+  DDS プロファイルに関する作業は [#27](https://github.com/ycpss91255-lab/isaac_ros_io/issues/27) で追跡しています。
+  `plugin.toml` にはまだ `[env]` テーブルがありません（
+  [isaac#433](https://github.com/ycpss91255-lab/isaac/issues/433) と
+  [isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671) を参照）。
 
-## 本プラグインで `/joint_command` を処理する理由
+## ジョイントコマンド
 
-`ROS2SubscribeJointState` を `IsaacArticulationController` に直接接続すると、
-速度制限は物理バックエンドに委ねられる。PhysX は警告なしで速度を制限し、
-Newton は速度を制限しない。本プラグインはノード間に中継処理を入れ、両方の
-バックエンドで同じように指令を処理する。
+`/joint_command` は Isaac Sim 組み込みの
+`ROS2SubscribeJointState` → `IsaacArticulationController` の接続を使用します。
+コマンドはそのまま渡され、プラグインによるフィルタリング、上限適用、変換は行いません。
+受動ジョイント以外のジョイントがない場合、グラフにコマンドの購読ノードは作成されません。
 
-- **フィールドの選択。** 関節ごとに USD DriveAPI のモードに対応するフィールド
-  （`position`、`velocity`、`effort` のいずれか）だけを適用する。受動関節への
-  指令を受け取ると、その指令を無視して警告する。駆動関節がなければ、
-  グラフに指令の購読ノードは作成されない。
-- **速度制限。** 速度制御の関節で、有限かつ非負の
-  `physxJoint:maxJointVelocity` が USD に設定されている場合は、正負どちらの
-  方向でも上限を超えた指令を上限内に収め、警告を記録する。PhysX と Newton で
-  同じ制限処理を行う。
-- **単位。** ROS の関節指令は SI 単位を使う。SI 単位で速度を制限した後、
-  `metersPerUnit` を使って直動関節の位置と速度の目標値をステージ単位に変換し、
-  コントローラーへ書き込む。`effort` の値は換算せずに
-  そのまま渡すため、SI になるのはメートル・キログラム単位のステージだけである。
+次の場合、プラグインはアタッチ時に警告をログに記録するだけです。
+使用中の物理エンジンは、アタッチ時に一度だけ検出します。
+
+- ステージの `metersPerUnit` が 1 と異なり（数値の近さで判定）、
+  アーティキュレーションに直動ジョイントがある場合、
+  `IsaacArticulationController` は直動ジョイントの位置と速度の目標値を
+  ステージ単位で適用します。`/joint_states` は SI 単位で配信されます。
+- Newton が使用され、ジョイントに有限かつ非負の `physxJoint:maxJointVelocity` が
+  USD で明示的に設定されている場合、Newton はその上限を適用しません。
+  PhysX は適用します。
+- 受動ジョイントには `DriveAPI` がなく、`/joint_command` に応答しません。
+
+ドライバーは、各ジョイントの USD 駆動モードに対応するフィールド
+（`position`、`velocity`、`effort` のいずれか）のみを送信し、
+受動ジョイントを対象から外す必要があります。
+
+## 既知のアップストリームの問題
+
+1. `IsaacArticulationController` のドキュメントでは直動ジョイントの位置と速度の
+   コマンドの単位はそれぞれ m と m/s ですが、実際にはステージ単位で適用されます。
+   メートル単位のステージ（`metersPerUnit = 1`）を使用してください。
+2. Newton は `maxJointVelocity` を適用せず、PhysX は通知なしで速度を制限します。
+   Newton を使用する場合、ドライバー側で速度を制限する必要があります。
+
+両方の問題について、アップストリームへの報告に向けて
+ycpss91255-lab/isaac_physics_test で検証を進めています。
+プラグインは警告のみを出し、回避処理は行いません。
 
 ## isaac との連携
 
-本プラグインを含むイメージで想定している連携の流れ：
+下図は、このプラグインを含むイメージで予定している連携の流れです。
 
 ```mermaid
 flowchart TD
-    A["Install the plugin by tag at image build time"] --> B["Set env before Kit boots (pending)"]
-    B --> C["Launch Kit with kit_args from plugin.toml"]
-    C --> D["Load the stage"]
-    D --> E["Host calls attach(stage, robot_prim, config) before play"]
-    E --> F["Build the core I/O graph"]
-    F --> G["Set up sensor publishers when enabled and sensors are found"]
+    A["Install the plugin by tag at image build time (pending: isaac#433, base#2021)"]
+    A --> B["Set env before Kit boots (pending: isaac#671)"]
+    B --> C["Launch Kit with kit_args from plugin.toml and resolve the entry point from plugin.toml (pending: isaac#670)"]
+    C --> D["Make the plugin importable (import path) (pending: isaac#670 discussion)"]
+    D --> E["Load the stage"]
+    E --> F["Host calls attach(stage, robot_prim, config) before play"]
+    F --> G["Build the core I/O graph"]
+    G --> H["Set up sensor publishers when enabled and sensors are found"]
 ```
 
-isaac および base 側で対応を予定している項目：
+isaac 側と base 側には、以下の対応が残っています。
 
-- [ycpss91255-lab/isaac#670](https://github.com/ycpss91255-lab/isaac/issues/670)
-- [ycpss91255-lab/isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)
-- [ycpss91255-lab/base#2021](https://github.com/ycpss91255-lab/base/issues/2021)
+- isaac 側でイメージをビルドする際に、タグを指定してプラグインをインストールする。
+  [isaac#433](https://github.com/ycpss91255-lab/isaac/issues/433)
+- base テンプレート側でイメージをビルドする際に、
+  タグを指定してプラグインをインストールする。
+  [base#2021](https://github.com/ycpss91255-lab/base/issues/2021)
+- `plugin.toml` から `kit_args` とエントリーポイントを読み取る。
+  インポートパスも同じ issue で議論中。
+  [isaac#670](https://github.com/ycpss91255-lab/isaac/issues/670)
+- Kit の起動前にプラグインの環境変数を適用する。
+  [isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)
 
-## 現在の状態
+## 現在の状況
 
-未リリース。プラグインパッケージは `src/isaac_ros_io/` にあり、抽出した
-シードコードは `seed/` にある。開発用イメージとスモークテストは利用可能。
+正式リリース前です。プラグインパッケージは `src/isaac_ros_io/` にあり、
+抽出元のシードコードは `seed/` にあります。
+開発用イメージとスモークテストが利用できます。
 目標と検証項目は [#3](https://github.com/ycpss91255-lab/isaac_ros_io/issues/3)、
-プラグインインターフェースは
-[#6](https://github.com/ycpss91255-lab/isaac_ros_io/issues/6) を参照。
+プラグインインターフェースは [#6](https://github.com/ycpss91255-lab/isaac_ros_io/issues/6) を参照してください。
 
 ## 依存関係
 
 - Isaac Sim 6.x
 - ROS 2 Humble
-- `isaacsim.ros2.bridge` extension
-
-## 関節指令
-
-`/joint_command` は Isaac Sim 標準の `ROS2SubscribeJointState` → `IsaacArticulationController` の接続で指令をそのまま渡す。
-
-- 各関節の USD DriveAPI モードに対応するフィールドだけを送信し、受動関節には指令を送らない。
-- ステージの長さ単位がメートル以外の場合、直動関節の位置・速度指令にはステージの単位を使う。コントローラーの文書には m、m/s と記載されているが、実際にはステージの単位で適用される。`/joint_states` は SI 単位で配信される。
-- Newton では、USD で設定された `maxJointVelocity` をドライバー側で適用する。非 SI のステージでは、力・トルク指令にステージの単位を使う。
-
-アタッチ時に、メートル以外のステージにある直動関節、Newton が適用しない速度上限、DriveAPI のない受動関節について警告する。物理エンジンの検出はアタッチ時に一度だけ行う。
+- `isaacsim.ros2.bridge` 拡張機能
 
 ## 開発
 
-開発用イメージは `ycpss91255-lab/base` テンプレートを使い、NVIDIA 公式イメージ
-`nvcr.io/nvidia/isaac-sim:6.2.0.1` をベースにビルドする。ビルドには
-`just docker build`、ビルドとスモークテストの実行には `just docker build test` を使う。
+開発用イメージは `ycpss91255-lab/base` テンプレートを通じて
+NVIDIA 公式の `nvcr.io/nvidia/isaac-sim:6.2.0.1` イメージを使用します。
+`just docker build` でイメージをビルドできます。
+`just docker build test` ではビルド後にスモークテストを実行します。
 
-## 出典
+## 由来
 
+以下の issue に従い、
 [ycpss91255-lab/isaac @ c068e3a](https://github.com/ycpss91255-lab/isaac/tree/c068e3a)
-から [issue #309](https://github.com/ycpss91255-lab/isaac/issues/309) に基づいて抽出。
-[#4](https://github.com/ycpss91255-lab/isaac_ros_io/issues/4) で `isaac_ros2` から `isaac_ros_io` に改名。
+から抽出しました。[issue #309](https://github.com/ycpss91255-lab/isaac/issues/309)
+その後、`isaac_ros2` から `isaac_ros_io` に改名しました。
+[#4](https://github.com/ycpss91255-lab/isaac_ros_io/issues/4)
 
-各ファイルの出典対照表は [SOURCE.md](SOURCE.md) を参照してください。
+ファイルごとの出典は [SOURCE.md](SOURCE.md) を参照してください。
 
 ## ライセンス
 

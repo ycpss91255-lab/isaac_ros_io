@@ -14,7 +14,7 @@
 - The `attach` entry point now sets up sensor publishers from `isaac_ros_io.sensors` after the core I/O graph. The `sensors` config can disable publishers or override the namespace, topics, graph root, and default camera width. Unknown config keys are rejected, and a robot without sensors is only logged (#28).
 
 ### Changed
-- Documented the plugin's features, why it handles `/joint_command` instead of the built-in `ROS2SubscribeJointState` to `IsaacArticulationController` wiring, and the integration flow with isaac in all four READMEs (#30).
+- README (all four languages) documents features, built-in `/joint_command` wiring with attach-time warnings, known upstream issues, and the intended isaac integration flow with pending items (#30).
 - Consolidated CI into `main.yaml` with a single required `ci-rollup` check and a `merge_group` trigger. Enabled `free_disk_space` and `disable_cache` for the Isaac Sim build (#22).
 - Exposed Isaac Sim's bundled OpenUSD (`omni.usd.libs`) to pytest in `devel-test` so the drive-mode USD tests run instead of being skipped (#24).
 - Added `core_io.publish_every_n_steps` decimation via `IsaacSimulationGate` for `/clock` and `/joint_states` (#25).

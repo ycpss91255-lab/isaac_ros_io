@@ -1,23 +1,40 @@
 name: Main CI/CD
 
+# 觸發不加 paths 過濾：被觸發條件略過的 workflow 會讓必要 check 一直等不到。
 on:
   push:
     branches: [main, master]
     tags:
       - 'v*'
   pull_request:
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   call-docker-build:
-    # The build worker checks out and builds; it pushes no image and
-    # touches no package, so the build call stays read-only. A called
-    # workflow can only narrow this grant, never widen it.
+    # 建置工作流程只取出原始碼並建置，使用唯讀權限。
     permissions:
       contents: read
     uses: ycpss91255-lab/base/.github/workflows/build-worker.yaml@v0.43.0-rc9
     with:
       image_name: isaac_ros_io
+      # Dockerfile 未定義 runtime 階段。
+      build_runtime: false
+      # Isaac Sim 基底映像約 21 GB，ubuntu-latest 預設僅剩約 14 GB；比照 ycpss91255-lab/isaac 清出空間。
+      free_disk_space: true
+      # 映像超過儲存庫的 GitHub Actions 快取上限，比照 ycpss91255-lab/isaac 停用快取。
+      disable_cache: true
+      # merge_group 事件未提供來源儲存庫，僅維護者可將 PR 排入佇列，因此視為同一儲存庫。
+      # 否則建置工作會被 fork 檢查略過（base#1587）。
+      merge_group_same_repo: 'true'
 
   call-release:
     needs: call-docker-build
@@ -34,3 +51,79 @@ jobs:
     uses: ycpss91255-lab/base/.github/workflows/release-worker.yaml@v0.43.0-rc9
     with:
       archive_name_prefix: isaac_ros_io
+
+  actionlint:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 取得原始碼
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 檢查 workflow 語法
+        env:
+          ACTIONLINT_IMAGE: rhysd/actionlint:1.7.12
+        run: |
+          set -euo pipefail
+          docker run --rm -u "$(id -u):$(id -g)" \
+            -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
+
+  static:
+    permissions:
+      contents: read
+    # Python 3.12 對齊 Isaac Sim 6.x 內建的 Python。
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: python:3.12-slim
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: 取得原始碼
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python 語法檢查
+        run: |
+          set -eu
+          find . -name '*.py' -not -path './.git/*' -print0 \
+            | xargs -0 python -c 'import ast, sys
+          for p in sys.argv[1:]:
+              ast.parse(open(p, encoding="utf-8").read(), p)
+          print(f"ok: {len(sys.argv) - 1} files")'
+      - name: XML 格式檢查
+        # seed/ 是從 isaac 原樣複製的參考檔，暫不檢查：seed/config/fastdds.xml
+        # 的註解含 `--`（XML 不允許），搬進套件時一併修正。
+        run: |
+          set -eu
+          find . -name '*.xml' -not -path './.git/*' -not -path './seed/*' -print0 \
+            | xargs -0 python -c 'import sys, xml.etree.ElementTree as ET
+          for p in sys.argv[1:]:
+              ET.parse(p)
+          print(f"ok: {len(sys.argv) - 1} files")'
+
+  ci-rollup:
+    # merge queue 只需要 `ci-rollup` 這一個 check：
+    # 之後新增的 job 只要加進 ci-rollup 的 needs，ruleset 不必改。
+    # 唯一的必要 check。needs 裡每個 job 都必須是 success；
+    # skipped、failure、cancelled 一律判定失敗。
+    name: ci-rollup
+    if: always()
+    needs: [call-docker-build, actionlint, static]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: 確認全部 job 成功
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          bad="$(echo "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")')"
+          if [ -n "$bad" ]; then
+            echo "::error::未成功的 job：$bad"
+            exit 1
+          fi

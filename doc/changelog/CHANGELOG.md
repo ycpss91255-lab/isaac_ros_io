@@ -25,6 +25,8 @@
 - Core I/O now enables the Newton tensor backend when needed so joint state reads and joint commands work under Newton (#25).
 - Core I/O now targets the USD articulation root for joint state reads and commands while discovering joints throughout the robot prim subtree (#25).
 - `/joint_states` publishes prismatic positions and velocities in SI via `stageMetersPerUnit` (#25).
+- Core I/O now logs the exception when physics engine detection fails and warns that the Newton tensor backend may not be enabled (#25).
+- Core I/O now discovers articulation roots, joint drive modes, and velocity limits through USD instance proxies and includes instanced prismatic joints in startup warnings (#25).
 
 ### Removed
 - Removed the standalone `ci.yaml` workflow (#22).

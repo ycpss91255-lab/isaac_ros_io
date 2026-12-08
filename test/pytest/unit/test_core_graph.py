@@ -11,11 +11,17 @@ from unittest.mock import Mock
 import pytest
 
 from isaac_ros_io import core_graph
-from isaac_ros_io.drive_mode import JointMode
+from isaac_ros_io.drive_mode import JointMode, joint_modes
 
 
 ROBOT = "/World/robot"
 ARTICULATION_ROOT = f"{ROBOT}/Geometry/base_footprint/base_link"
+INSTANCED_ROOT = f"{ROBOT}/inst/base_link"
+INSTANCED_MODES = {
+    "arm_position": JointMode.POSITION,
+    "arm_velocity": JointMode.VELOCITY,
+    "slider": JointMode.POSITION,
+}
 JOINT_SCOPE = f"{ROBOT}/Physics"
 GRAPH = "/IsaacRosIo/CoreGraph"
 LOGGER = "isaac_ros_io.core_graph"
@@ -428,6 +434,38 @@ def nested_articulation_stage(robot_stage_without_root):
     return stage, physics
 
 
+@pytest.fixture
+def instanced_arm_stage(robot_stage_without_root):
+    from pxr import Sdf, UsdGeom
+
+    stage, physics = robot_stage_without_root
+    UsdGeom.SetStageMetersPerUnit(stage, 0.01)
+    asset = "/Prototypes/Arm"
+    UsdGeom.Xform.Define(stage, asset)
+    root = UsdGeom.Xform.Define(stage, f"{asset}/base_link").GetPrim()
+    physics.RigidBodyAPI.Apply(root)
+    physics.ArticulationRootAPI.Apply(root)
+
+    for joint_type, name, axis, stiffness, damping in [
+        (physics.RevoluteJoint, "arm_position", "angular", 100.0, 10.0),
+        (physics.RevoluteJoint, "arm_velocity", "angular", 0.0, 5.0),
+        (physics.PrismaticJoint, "slider", "linear", 50.0, 0.0),
+    ]:
+        joint = joint_type.Define(stage, f"{root.GetPath()}/{name}").GetPrim()
+        drive = physics.DriveAPI.Apply(joint, axis)
+        drive.CreateStiffnessAttr(stiffness)
+        drive.CreateDampingAttr(damping)
+        if name == "slider":
+            joint.CreateAttribute("physxJoint:maxJointVelocity", Sdf.ValueTypeNames.Float).Set(0.5)
+
+    instance = UsdGeom.Xform.Define(stage, f"{ROBOT}/inst").GetPrim()
+    instance.GetReferences().AddInternalReference(asset)
+    instance.SetInstanceable(True)
+    assert instance.IsInstance()
+    assert stage.GetPrimAtPath(INSTANCED_ROOT).IsInstanceProxy()
+    return stage
+
+
 def test_find_articulation_root_prefers_robot_prim(robot_stage):
     stage, physics = robot_stage
     physics.ArticulationRootAPI.Apply(stage.DefinePrim(ARTICULATION_ROOT, "Xform"))
@@ -437,6 +475,16 @@ def test_find_articulation_root_prefers_robot_prim(robot_stage):
 
 def test_find_articulation_root_finds_nested_root(wheel_stage):
     assert core_graph.find_articulation_root(wheel_stage, ROBOT) == ARTICULATION_ROOT
+
+
+def test_find_articulation_root_descends_instance_proxies(instanced_arm_stage):
+    assert core_graph.find_articulation_root(instanced_arm_stage, ROBOT) == INSTANCED_ROOT
+
+
+@pytest.mark.parametrize("root_path", [INSTANCED_ROOT, ROBOT], ids=["proxy-root", "robot"])
+def test_joint_discovery_descends_instance_proxies(instanced_arm_stage, root_path):
+    assert joint_modes(instanced_arm_stage, root_path) == INSTANCED_MODES
+    assert core_graph.velocity_limits(instanced_arm_stage, root_path) == {"slider": 0.5}
 
 
 def test_find_articulation_root_rejects_missing_robot_prim(robot_stage):
@@ -588,8 +636,36 @@ def test_startup_warnings_newton_authored_velocity_limits(robot_stage, engine, l
         assert warnings == ()
 
 
+def test_resolve_physics_engine_warns_when_getter_fails(caplog):
+    def unavailable_engine():
+        raise RuntimeError("boom")
+
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        engine = core_graph._resolve_physics_engine(unavailable_engine)
+
+    assert engine is None
+    warning, = [
+        record for record in caplog.records
+        if record.name == LOGGER and record.levelno == logging.WARNING
+    ]
+    assert "boom" in warning.getMessage()
+    assert "Newton tensor backend" in warning.getMessage()
+
+
+def test_resolve_physics_engine_returns_engine_without_warning(caplog):
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        engine = core_graph._resolve_physics_engine(lambda: "newton")
+
+    assert engine == "newton"
+    assert not any(
+        record.name == LOGGER and record.levelno == logging.WARNING for record in caplog.records
+    )
+
+
 @pytest.mark.parametrize("use_default", [False, True], ids=["injected", "default"])
-def test_startup_warnings_handles_failing_engine_getter(wheel_stage, monkeypatch, use_default):
+def test_startup_warnings_handles_failing_engine_getter(
+    wheel_stage, monkeypatch, caplog, use_default,
+):
     def unavailable_engine():
         raise RuntimeError("Engine unavailable")
 
@@ -602,11 +678,18 @@ def test_startup_warnings_handles_failing_engine_getter(wheel_stage, monkeypatch
         manager_module.SimulationManager = SimulationManager
         monkeypatch.setitem(sys.modules, manager_module.__name__, manager_module)
 
-    warnings = core_graph.startup_warnings(
-        wheel_stage, ROBOT, {}, physics_engine=None if use_default else unavailable_engine,
-    )
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        warnings = core_graph.startup_warnings(
+            wheel_stage, ROBOT, {}, physics_engine=None if use_default else unavailable_engine,
+        )
 
     assert warnings == ()
+    warning, = [
+        record for record in caplog.records
+        if record.name == LOGGER and record.levelno == logging.WARNING
+    ]
+    assert "Engine unavailable" in warning.getMessage()
+    assert "Newton tensor backend" in warning.getMessage()
 
 
 @pytest.mark.parametrize("mode", [JointMode.PASSIVE, JointMode.VELOCITY])
@@ -766,6 +849,28 @@ def test_setup_core_io_applies_graph_and_logs_warnings(wheel_stage, monkeypatch,
     for value in (GRAPH, f"articulation_root={ARTICULATION_ROOT}", "clock",
                   "joint_states", "joint_command", "2"):
         assert value in info
+
+
+def test_setup_core_io_targets_instanced_articulation(instanced_arm_stage):
+    og = FakeOg()
+
+    core = core_graph.setup_core_io(
+        instanced_arm_stage, ROBOT, {}, og=og, make_target=lambda path: [path],
+        physics_engine=lambda: "physx",
+    )
+
+    assert core.spec.command_joints == tuple(sorted(INSTANCED_MODES))
+    (_, edits), = og.Controller.edit_calls
+    keys = og.Controller.Keys
+    assert dict(edits[keys.CREATE_NODES])["articulation"] == NODE_TYPES["articulation"]
+    values = dict(edits[keys.SET_VALUES])
+    assert values["articulation.inputs:robotPath"] == INSTANCED_ROOT
+    assert values["read_joints.inputs:prim"] == [INSTANCED_ROOT]
+    assert COMMAND_CONNECTIONS <= set(edits[keys.CONNECT])
+    warning, = core.warnings
+    assert "0.01" in warning
+    assert "stage units" in warning
+    assert "slider" in warning
 
 
 def test_setup_core_io_warns_for_prismatic_joint_in_sibling_scope(nested_articulation_stage):

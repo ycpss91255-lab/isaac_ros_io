@@ -297,7 +297,9 @@ def graph_edits(
         values.extend([
             ("ReadSimTime.inputs:resetOnStop", True),
             ("ReadIMU.inputs:imuPrim", spec.prim_path),
-            ("ReadIMU.inputs:readGravity", True),
+            # IsaacReadIMU's readGravity is deprecated in Isaac Sim 6.2
+            # (isaacsim.sensors.physics.nodes 1.6.0). Leave it unset to keep
+            # the default (True), which reports accelerometer specific force including gravity.
         ])
         connects.extend([
             (tick, "ReadIMU.inputs:execIn"),

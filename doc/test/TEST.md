@@ -65,12 +65,15 @@ the Python import path. pytest-cov reports missing lines for
 | `test_graph_node_type_constants` | Node type constants match the Isaac Sim node IDs |
 | `test_camera_graph_edits` | RGB and depth graphs configure image and camera info publishers and reuse the authored depth product |
 | `test_lidar_graph_edits` | LiDAR graphs configure scan or point cloud output and create the render product once |
-| `test_imu_graph_edits` | The IMU graph connects motion readings and simulation time to the publisher |
+| `test_imu_graph_edits` | The IMU graph connects motion readings and simulation time to the publisher and leaves the deprecated `readGravity` input unset |
 | `test_apply_specs_edits_and_evaluates_each_graph_in_order` | Each graph is created and evaluated in spec order |
 | `test_apply_specs_strips_trailing_slash_from_graph_root` | A trailing slash on the root does not duplicate the graph path separator |
 | `test_apply_specs_rejects_relative_graph_root` | Relative graph roots raise an error |
 | `test_apply_specs_empty_input_makes_no_controller_calls` | Empty input returns no graph paths and makes no controller calls |
 | `test_discover_sensors_in_prim_range_order` | Discovery returns robot sensors in USD traversal order with the expected camera dimensions |
+| `test_discover_sensors_ignores_render_product_without_depth_api` | A render product without the depth API leaves the camera classified as RGB |
+| `test_discover_sensors_rounds_rgb_height` | The RGB height calculated from the aperture ratio is rounded to the nearest integer |
+| `test_discover_sensors_first_depth_product_wins` | The first matching depth product in USD traversal order supplies the camera dimensions |
 | `test_discover_sensors_uses_distinct_elevations_and_optional_scan_rate` | Repeated elevations count once and an unauthored scan rate is optional |
 | `test_discover_sensors_requires_exact_camera_relationship_targets` | A depth product with multiple camera targets does not qualify |
 | `test_discover_sensors_skips_depth_product_without_camera_relationship` | A depth product without a camera relationship leaves the camera classified as RGB |
@@ -79,6 +82,6 @@ the Python import path. pytest-cov reports missing lines for
 | `test_discover_sensors_rejects_invalid_robot_path` | A missing robot prim raises an error that includes its path |
 | `test_discover_sensors_rejects_lidar_without_core_api` | A LiDAR prim without the generic core API raises an error |
 | `test_discover_sensors_rejects_lidar_without_elevations` | Missing and empty LiDAR elevation arrays raise an error |
-| `test_discover_sensors_rejects_nonpositive_aperture` | Nonpositive RGB camera apertures raise an error |
+| `test_discover_sensors_rejects_nonpositive_aperture` | Zero and negative horizontal apertures and negative vertical apertures raise an error |
 | `test_discover_sensors_rejects_invalid_default_width` | Nonpositive widths, booleans, and floats raise an error |
 | `test_setup_sensor_publishers` | The setup workflow forwards discovery, namespace, graph root, and QoS options |

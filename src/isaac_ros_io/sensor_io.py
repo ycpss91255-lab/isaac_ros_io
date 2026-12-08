@@ -8,6 +8,8 @@ for RGB cameras). Sensor topics must not collide with core I/O topics.
 The optional rates mapping sets camera and IMU publish rates in Hz by sensor
 name or kind (camera, depth_camera, imu), with names taking precedence.
 Optional render_hz and physics_hz override live rates used for planning.
+When sensor I/O is enabled and rates is empty, setup warns before discovery
+if either override is set.
 The default physics provider reads the first physics scene without authoring
 USD. If the query fails, planning logs a warning and uses 60 Hz.
 RTX LiDAR owns its publish rate. The USD scanRateBaseHz is informational.
@@ -216,13 +218,28 @@ def setup_sensor_io(
 ) -> list[sensors.PublishSpec]:
     """Discover sensors and apply their publisher specs to OmniGraph.
 
-    When planning publish rates, the default physics provider reads the stage.
+    Enabled setup warns before discovery about source rate overrides set
+    without publish rates. When planning publish rates, the default physics
+    provider reads the stage.
     """
     if logger is None:
         logger = _LOGGER
     if not config.enabled:
         logger.info("Sensor I/O disabled for %s", robot_prim)
         return []
+
+    if not config.rates:
+        override_keys = [
+            f"sensors.{key}"
+            for key in ("render_hz", "physics_hz")
+            if getattr(config, key) is not None
+        ]
+        if override_keys:
+            logger.warning(
+                "%s %s no effect without sensors.rates",
+                ", ".join(override_keys),
+                "has" if len(override_keys) == 1 else "have",
+            )
 
     found = sensors.discover_sensors(stage, robot_prim, default_width=config.default_width)
     if config.rates:

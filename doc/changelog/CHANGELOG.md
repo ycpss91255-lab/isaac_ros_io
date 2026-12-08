@@ -23,6 +23,7 @@
 ### Fixed
 - Choose the closest achievable camera and IMU publish rates, comparing playback ticks and physics steps for IMUs and preferring playback when their errors tie (#32).
 - Sensor rate planning reads the stage's physics rate without editing USD and falls back to 60 Hz when no usable rate is available (#32).
+- Enabled sensor setup warns before discovery when `sensors.render_hz` or `sensors.physics_hz` is set without `sensors.rates` (#32).
 - Sensor topic overrides and default sensor topics are now rejected when they collide with configured core I/O topics (`/clock`, `/joint_states`, and `/joint_command` by default) (#28).
 - `/joint_states` publishes prismatic positions and velocities in SI via `stageMetersPerUnit` (#25).
 

@@ -151,7 +151,7 @@ the Python import path. pytest-cov reports missing lines for
 | `test_apply_topic_overrides_rejects_reserved_topics` | Collisions involving an overridden data topic, a derived camera-info topic, or a default data topic raise a value error identifying the core I/O topic and sensor prim path |
 | `test_apply_topic_overrides_accepts_noncolliding_reserved_topics` | Reserved core topics that do not collide produce the same specs as an empty reservation list |
 | `test_setup_sensor_io_rejects_reserved_topic_before_applying` | Sensor setup forwards reserved topics and raises on a collision before applying publisher specs |
-| `test_setup_sensor_io_disabled_skips_discovery` | Disabled setup logs at INFO and returns an empty list without discovery |
+| `test_setup_sensor_io_disabled_skips_discovery` | Disabled setup logs at INFO and returns an empty list without discovery or a warning about source rate overrides |
 | `test_setup_sensor_io_logs_empty_discovery_without_applying` | Empty discovery logs the robot prim at INFO and skips graph creation even with topic overrides |
 | `test_setup_sensor_io_applies_overrides_and_uses_supplied_logger` | Setup forwards discovery and graph options, applies overridden specs, and logs the publisher count and topics through the supplied logger |
 | `test_setup_sensor_io_rejects_invalid_rate_overrides` | Unknown names and LiDAR name overrides are rejected before graph creation |
@@ -165,5 +165,7 @@ the Python import path. pytest-cov reports missing lines for
 | `test_physics_rate_queries_leave_usd_layers_unchanged` | Direct rate queries and IMU setup preserve the root and session layers on stages with no scene, a scene without APIs, or a PhysX scene |
 | `test_setup_sensor_io_plans_from_stage_without_simulation_manager` | An authored 200 Hz PhysX rate drives the IMU plan without importing or calling the simulation manager |
 | `test_setup_sensor_io_warns_and_uses_60_hz_without_scene` | A stage without a physics scene logs a warning and plans the IMU rate using 60 Hz |
-| `test_setup_sensor_io_without_rates_skips_rate_providers` | Default specs are applied without querying source frequencies |
+| `test_setup_sensor_io_warns_about_source_overrides_without_rates` | Render and physics overrides set individually or together produce one warning naming the set keys and `sensors.rates` before discovery, even on a stage without sensors, and leave the resulting specs unchanged |
+| `test_setup_sensor_io_with_rates_does_not_warn_about_source_overrides` | Source overrides produce no warning when publish rates are configured |
+| `test_setup_sensor_io_without_rates_skips_rate_providers` | Default specs are applied without querying source frequencies or logging a warning |
 | `test_import_does_not_load_simulator_dependencies` | Importing `sensor_io` leaves simulator and ROS dependencies unloaded |

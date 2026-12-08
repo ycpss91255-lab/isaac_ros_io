@@ -13,7 +13,7 @@ from types import MappingProxyType, ModuleType
 import pytest
 
 from isaac_ros_io.sensors import SensorKind, SensorPrim, build_specs
-from test_sensors import FakeOg
+from test_sensors import ROBOT, FakeOg, robot_stage
 
 
 @pytest.fixture
@@ -257,15 +257,16 @@ def test_setup_sensor_io_disabled_skips_discovery(sensor_io, monkeypatch, caplog
         pytest.fail("Disabled sensors must skip discovery")
 
     monkeypatch.setattr(sensor_io.sensors, "discover_sensors", discover)
-    cfg = sensor_io.SensorIoConfig(enabled=False)
+    cfg = sensor_io.SensorIoConfig(enabled=False, render_hz=60, physics_hz=200)
 
-    with caplog.at_level(logging.INFO):
+    with caplog.at_level(logging.INFO, logger="isaac_ros_io.sensor_io"):
         assert sensor_io.setup_sensor_io(object(), "/World/robot", cfg) == []
 
     assert any(
         record.levelno == logging.INFO and "disabled" in record.getMessage().lower()
         for record in caplog.records
     )
+    assert not sensor_io_warnings(caplog)
 
 
 @pytest.mark.parametrize("topics", [{}, {"missing_sensor": "/image"}])
@@ -416,6 +417,60 @@ def test_setup_sensor_io_resolves_rates_and_logs_plan(
 
 def unexpected_rate_query():
     pytest.fail("The rate provider should not be queried")
+
+
+def sensor_io_warnings(caplog):
+    return [
+        record.getMessage() for record in caplog.records
+        if record.name == "isaac_ros_io.sensor_io" and record.levelno == logging.WARNING
+    ]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"render_hz": 60}, {"physics_hz": 200}, {"render_hz": 60, "physics_hz": 200}],
+    ids=["render", "physics", "both"],
+)
+@pytest.mark.parametrize("empty_stage", [False, True], ids=["with-sensors", "empty-stage"])
+def test_setup_sensor_io_warns_about_source_overrides_without_rates(
+    sensor_io, robot_stage, monkeypatch, caplog, overrides, empty_stage
+):
+    from pxr import Usd
+
+    stage = robot_stage
+    if empty_stage:
+        stage = Usd.Stage.CreateInMemory()
+        stage.DefinePrim(ROBOT, "Xform")
+    discover = sensor_io.sensors.discover_sensors
+    expected = build_specs(discover(stage, ROBOT))
+    warnings_before_discovery = []
+
+    def capture_discovery(*args, **kwargs):
+        warnings_before_discovery.extend(sensor_io_warnings(caplog))
+        return discover(*args, **kwargs)
+
+    monkeypatch.setattr(sensor_io.sensors, "discover_sensors", capture_discovery)
+    config = sensor_io.SensorIoConfig(**overrides)
+    with caplog.at_level(logging.WARNING, logger="isaac_ros_io.sensor_io"):
+        result = sensor_io.setup_sensor_io(stage, ROBOT, config, og=FakeOg())
+
+    assert result == expected
+    (warning,) = sensor_io_warnings(caplog)
+    assert warnings_before_discovery == [warning]
+    assert "sensors.rates" in warning
+    for key in ("render_hz", "physics_hz"):
+        assert (f"sensors.{key}" in warning) == (key in overrides)
+
+
+def test_setup_sensor_io_with_rates_does_not_warn_about_source_overrides(
+    sensor_io, applied_rate_specs, caplog
+):
+    config = sensor_io.SensorIoConfig(rates={"rgb": 30}, render_hz=60, physics_hz=200)
+
+    with caplog.at_level(logging.WARNING, logger="isaac_ros_io.sensor_io"):
+        sensor_io.setup_sensor_io(object(), "/World/robot", config, og=object())
+
+    assert not sensor_io_warnings(caplog)
 
 
 def test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning(
@@ -636,13 +691,17 @@ def test_setup_sensor_io_warns_and_uses_60_hz_without_scene(sensor_io, imu_stage
     )
 
 
-def test_setup_sensor_io_without_rates_skips_rate_providers(sensor_io, found, applied_rate_specs):
-    result = sensor_io.setup_sensor_io(
-        object(), "/World/robot", sensor_io.SensorIoConfig(), og=object(),
-        render_hz=unexpected_rate_query, physics_hz=unexpected_rate_query,
-    )
+def test_setup_sensor_io_without_rates_skips_rate_providers(
+    sensor_io, found, applied_rate_specs, caplog
+):
+    with caplog.at_level(logging.WARNING, logger="isaac_ros_io.sensor_io"):
+        result = sensor_io.setup_sensor_io(
+            object(), "/World/robot", sensor_io.SensorIoConfig(), og=object(),
+            render_hz=unexpected_rate_query, physics_hz=unexpected_rate_query,
+        )
 
     assert result == applied_rate_specs == build_specs(found)
+    assert not sensor_io_warnings(caplog)
 
 
 def test_import_does_not_load_simulator_dependencies():

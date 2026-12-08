@@ -1,6 +1,5 @@
 """Test sensor I/O configuration and setup without simulator dependencies."""
 
-import builtins
 import logging
 import os
 import re
@@ -9,6 +8,7 @@ import sys
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from types import MappingProxyType, ModuleType
+from unittest.mock import Mock
 
 import pytest
 
@@ -455,6 +455,7 @@ def applied_rate_specs(sensor_io, found, monkeypatch):
 def test_setup_sensor_io_resolves_rates_and_logs_plan(
     sensor_io, found, applied_rate_specs, caplog
 ):
+    physics_engine = Mock(side_effect=unexpected_rate_query)
     found[1] = replace(found[1], name="body_imu", path="/World/robot/body_imu")
     cfg = sensor_io.parse_sensor_config({"sensors": {
         "rates": {"camera": 15, "rgb": 23, "imu": 100},
@@ -474,9 +475,11 @@ def test_setup_sensor_io_resolves_rates_and_logs_plan(
         result = sensor_io.setup_sensor_io(
             object(), "/World/robot", cfg, og=object(), logger=logger,
             render_hz=render_hz, physics_hz=physics_hz,
+            physics_engine=physics_engine,
         )
 
     camera, imu, scan = build_specs(found)
+    physics_engine.assert_not_called()
     assert result == applied_rate_specs == [
         replace(camera, trigger="playback_tick", step=3, publish_hz=23),
         replace(imu, trigger="physics_step", step=3, publish_hz=100),
@@ -552,6 +555,7 @@ def test_setup_sensor_io_with_rates_does_not_warn_about_source_overrides(
 def test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning(
     sensor_io, applied_rate_specs, caplog
 ):
+    physics_engine = Mock(side_effect=unexpected_rate_query)
     cfg = sensor_io.parse_sensor_config({"sensors": {
         "rates": {"camera": 24}, "render_hz": 60, "physics_hz": 200,
     }})
@@ -559,8 +563,10 @@ def test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning(
     result = sensor_io.setup_sensor_io(
         object(), "/World/robot", cfg, og=object(),
         render_hz=unexpected_rate_query, physics_hz=unexpected_rate_query,
+        physics_engine=physics_engine,
     )
 
+    physics_engine.assert_not_called()
     assert result == applied_rate_specs
     assert (result[0].trigger, result[0].step, result[0].publish_hz) == ("playback_tick", 3, 24)
     warnings = [
@@ -640,28 +646,69 @@ def define_physics_scene(stage, path="/World/physics", *, schemas=(), physx=None
 
 
 @pytest.mark.parametrize(
-    ("schemas", "physx", "newton", "expected"),
+    ("engine", "schemas", "physx", "newton", "expected"),
     [
-        (("PhysxSceneAPI",), 200, None, 200.0),
-        (("PhysxSceneAPI",), None, None, 60.0),
-        (("NewtonSceneAPI",), None, 120, 120.0),
-        (("NewtonSceneAPI",), None, None, 1000.0),
-        (("NewtonSceneAPI", "PhysxSceneAPI"), 200, 120, 200.0),
-        (("NewtonSceneAPI", "PhysxSceneAPI"), None, 120, 60.0),
-        ((), None, 120, 120.0),
-    ],
-    ids=[
-        "physx-authored", "physx-default", "newton-authored", "newton-default",
-        "physx-precedence", "physx-default-precedence", "newton-attribute-only",
+        pytest.param("newton", ("PhysxSceneAPI",), 60, 1000, 1000.0, id="overlay-newton"),
+        pytest.param("physx", ("PhysxSceneAPI",), 60, 1000, 60.0, id="overlay-physx"),
+        pytest.param("newton", (), 200, None, 200.0, id="newton-physx-fallback"),
+        pytest.param(None, ("NewtonSceneAPI",), None, 120, 120.0, id="infer-newton-api"),
+        pytest.param(None, ("PhysxSceneAPI",), 200, None, 200.0, id="infer-physx-api"),
+        pytest.param("other", ("PhysxSceneAPI",), 200, 120, 200.0, id="infer-physx-precedence"),
+        pytest.param(None, (), None, 120, 120.0, id="infer-newton-attribute"),
     ],
 )
-def test_stage_physics_hz_reads_scene_rate(sensor_io, imu_stage, schemas, physx, newton, expected):
+def test_stage_physics_hz_reads_scene_rate(
+    sensor_io, imu_stage, caplog, engine, schemas, physx, newton, expected
+):
     define_physics_scene(imu_stage, schemas=schemas, physx=physx, newton=newton)
 
-    rate = sensor_io.stage_physics_hz(imu_stage)
+    rate = sensor_io.stage_physics_hz(imu_stage, engine=engine)
 
     assert isinstance(rate, float)
     assert rate == expected
+    assert all(record.levelno < logging.WARNING for record in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("engine", "scene", "expected", "warning_engine"),
+    [
+        pytest.param(
+            "newton", {"schemas": ("NewtonSceneAPI",)}, 1000.0, "newton",
+            id="newton-scene",
+        ),
+        pytest.param("newton", None, 1000.0, "newton", id="missing-newton-scene"),
+        pytest.param("physx", {"schemas": ("PhysxSceneAPI",)}, 60.0, "physx", id="physx-scene"),
+        pytest.param("physx", {"newton": 120}, 60.0, "physx", id="physx-ignores-newton"),
+        pytest.param("physx", None, 60.0, "physx", id="missing-physx-scene"),
+        pytest.param(None, {}, 60.0, "unknown", id="bare-scene"),
+        pytest.param(
+            None, {"schemas": ("NewtonSceneAPI",)}, 1000.0, "newton",
+            id="inferred-newton-default",
+        ),
+        pytest.param(
+            None, {"schemas": ("PhysxSceneAPI",), "newton": 120}, 60.0, "physx",
+            id="inferred-physx-default",
+        ),
+    ],
+)
+def test_stage_physics_hz_warns_when_using_default(
+    sensor_io, imu_stage, caplog, engine, scene, expected, warning_engine
+):
+    if scene is not None:
+        define_physics_scene(imu_stage, **scene)
+    logger = logging.getLogger("test_sensor_io.physics_default")
+
+    rate = sensor_io.stage_physics_hz(imu_stage, engine=engine, logger=logger)
+
+    assert isinstance(rate, float)
+    assert rate == expected
+    (warning,) = (record for record in caplog.records if record.levelno >= logging.WARNING)
+    assert warning.levelno == logging.WARNING
+    assert warning.name == logger.name
+    message = warning.getMessage().lower()
+    assert warning_engine in message
+    assert re.search(rf"\b{int(expected)}(?:\.0+)?\s*hz\b", message)
+    assert "sensors.physics_hz" in message
 
 
 def test_stage_physics_hz_uses_first_scene_in_traversal_order(sensor_io, imu_stage):
@@ -671,48 +718,53 @@ def test_stage_physics_hz_uses_first_scene_in_traversal_order(sensor_io, imu_sta
     assert sensor_io.stage_physics_hz(imu_stage) == 120.0
 
 
-@pytest.mark.parametrize(
-    "scene",
-    [None, {}, {"schemas": ("PhysxSceneAPI",), "physx": 0}, {"newton": -1}],
-    ids=["missing-scene", "missing-rate", "zero-physx", "negative-newton"],
-)
-def test_stage_physics_hz_rejects_unusable_scene(sensor_io, imu_stage, scene):
-    if scene is not None:
-        define_physics_scene(imu_stage, **scene)
+@pytest.mark.parametrize("invalid_rate", [0, -1, float("nan"), float("inf")])
+def test_stage_physics_hz_rejects_invalid_authored_rate(sensor_io, imu_stage, invalid_rate):
+    from pxr import Sdf
+
+    define_physics_scene(imu_stage, schemas=("PhysxSceneAPI",), physx=200)
+    scene = imu_stage.GetPrimAtPath("/World/physics")
+    scene.CreateAttribute("newton:timeStepsPerSecond", Sdf.ValueTypeNames.Double).Set(invalid_rate)
 
     with pytest.raises(ValueError):
-        sensor_io.stage_physics_hz(imu_stage)
+        sensor_io.stage_physics_hz(imu_stage, engine="newton")
 
 
-@pytest.mark.parametrize("scene_kind", ["missing", "no-api", "physx"])
-def test_physics_rate_queries_leave_usd_layers_unchanged(sensor_io, imu_stage, scene_kind):
-    if scene_kind == "no-api":
-        define_physics_scene(imu_stage)
-    elif scene_kind == "physx":
-        define_physics_scene(imu_stage, schemas=("PhysxSceneAPI",), physx=200)
+@pytest.mark.parametrize(
+    ("engine", "scene", "expected"),
+    [
+        pytest.param(None, None, 60.0, id="missing-unknown-scene"),
+        pytest.param(None, {}, 60.0, id="bare-unknown-scene"),
+        pytest.param("newton", None, 1000.0, id="missing-newton-scene"),
+        pytest.param("newton", {}, 1000.0, id="bare-newton-scene"),
+        pytest.param("physx", {"physx": 200}, 200.0, id="authored-physx-scene"),
+    ],
+)
+def test_physics_rate_queries_leave_usd_layers_unchanged(
+    sensor_io, imu_stage, engine, scene, expected
+):
+    if scene is not None:
+        define_physics_scene(imu_stage, **scene)
     layers = (imu_stage.GetRootLayer(), imu_stage.GetSessionLayer())
     before = tuple(layer.ExportToString() for layer in layers)
 
-    if scene_kind == "physx":
-        assert sensor_io.stage_physics_hz(imu_stage) == 200.0
-    else:
-        with pytest.raises(ValueError):
-            sensor_io.stage_physics_hz(imu_stage)
+    assert sensor_io.stage_physics_hz(imu_stage, engine=engine) == expected
     assert tuple(layer.ExportToString() for layer in layers) == before
 
-    config = sensor_io.SensorIoConfig(rates={"imu": 100})
+    config = sensor_io.SensorIoConfig(rates={"imu": 30})
     (spec,) = sensor_io.setup_sensor_io(
-        imu_stage, "/World/robot", config, og=FakeOg(), render_hz=lambda: 60
+        imu_stage, "/World/robot", config, og=FakeOg(),
+        render_hz=lambda: 20, physics_engine=lambda: engine,
     )
 
-    assert spec.trigger == ("physics_step" if scene_kind == "physx" else "playback_tick")
+    assert spec.trigger == "physics_step"
     assert tuple(layer.ExportToString() for layer in layers) == before
 
 
-def test_setup_sensor_io_plans_from_stage_without_simulation_manager(
+def test_setup_sensor_io_uses_simulation_manager_engine_for_stage_rate(
     sensor_io, imu_stage, monkeypatch
 ):
-    define_physics_scene(imu_stage, schemas=("PhysxSceneAPI",), physx=200)
+    define_physics_scene(imu_stage, schemas=("PhysxSceneAPI",), physx=60, newton=1000)
     isaacsim = ModuleType("isaacsim")
     core = ModuleType("isaacsim.core")
     manager = ModuleType("isaacsim.core.simulation_manager")
@@ -722,6 +774,11 @@ def test_setup_sensor_io_plans_from_stage_without_simulation_manager(
 
     class SimulationManager:
         @staticmethod
+        def get_active_physics_engine():
+            calls.append("get_active_physics_engine")
+            return "newton"
+
+        @staticmethod
         def get_physics_dt():
             calls.append("get_physics_dt")
             raise AssertionError("Sensor setup must read the stage directly")
@@ -730,52 +787,79 @@ def test_setup_sensor_io_plans_from_stage_without_simulation_manager(
     for module in (isaacsim, core, manager):
         monkeypatch.setitem(sys.modules, module.__name__, module)
 
-    imports = []
-    original_import = builtins.__import__
+    config = sensor_io.SensorIoConfig(rates={"imu": 250})
+    (spec,) = sensor_io.setup_sensor_io(
+        imu_stage, "/World/robot", config, og=FakeOg(), render_hz=lambda: 60
+    )
 
-    def track_import(name, globals=None, locals=None, fromlist=(), level=0):
-        if name == manager.__name__ or (
-            name == core.__name__ and fromlist and "simulation_manager" in fromlist
-        ):
-            imports.append(name)
-        return original_import(name, globals, locals, fromlist, level)
+    assert calls == ["get_active_physics_engine"]
+    assert (spec.trigger, spec.step, spec.publish_hz) == ("physics_step", 4, 250)
 
-    config = sensor_io.SensorIoConfig(rates={"imu": 100})
-    with monkeypatch.context() as patch:
-        patch.setattr(builtins, "__import__", track_import)
-        (spec,) = sensor_io.setup_sensor_io(
-            imu_stage, "/World/robot", config, og=FakeOg(), render_hz=lambda: 60
-        )
 
-    assert calls == []
-    assert imports == []
-    assert (spec.trigger, spec.step, spec.publish_hz) == ("physics_step", 2, 100)
+@pytest.mark.parametrize("engine_unavailable", [False, True], ids=["newton", "unknown"])
+def test_setup_sensor_io_plans_imu_from_newton_scene(
+    sensor_io, imu_stage, caplog, engine_unavailable
+):
+    define_physics_scene(imu_stage, schemas=("NewtonSceneAPI",), newton=1000)
+
+    physics_engine = Mock(
+        return_value="newton",
+        side_effect=RuntimeError("Active engine unavailable") if engine_unavailable else None,
+    )
+
+    config = sensor_io.SensorIoConfig(rates={"imu": 250})
+    (spec,) = sensor_io.setup_sensor_io(
+        imu_stage, "/World/robot", config, og=FakeOg(),
+        render_hz=lambda: 60, physics_engine=physics_engine,
+    )
+
+    physics_engine.assert_called_once_with()
+    assert (spec.trigger, spec.step, spec.publish_hz) == ("physics_step", 4, 250)
+    assert not sensor_io_warnings(caplog)
 
 
 def test_setup_sensor_io_warns_and_uses_60_hz_without_scene(sensor_io, imu_stage, caplog):
     config = sensor_io.SensorIoConfig(rates={"imu": 30})
 
     (spec,) = sensor_io.setup_sensor_io(
-        imu_stage, "/World/robot", config, og=FakeOg(), render_hz=lambda: 20
+        imu_stage, "/World/robot", config, og=FakeOg(),
+        render_hz=lambda: 20, physics_engine=lambda: None,
     )
 
     assert (spec.trigger, spec.step, spec.publish_hz) == ("physics_step", 2, 30)
-    assert any(
-        record.levelno == logging.WARNING
-        and "Could not query physics rate, falling back to 60.0 Hz" in record.getMessage()
-        for record in caplog.records
+    (warning,) = sensor_io_warnings(caplog)
+    assert re.search(r"\b60(?:\.0+)?\s*hz\b", warning, re.I)
+    assert "sensors.physics_hz" in warning
+
+
+def test_setup_sensor_io_warns_and_uses_60_hz_with_invalid_scene_rate(
+    sensor_io, imu_stage, caplog
+):
+    define_physics_scene(imu_stage, newton=0)
+    config = sensor_io.SensorIoConfig(rates={"imu": 30})
+
+    (spec,) = sensor_io.setup_sensor_io(
+        imu_stage, "/World/robot", config, og=FakeOg(),
+        render_hz=lambda: 20, physics_engine=lambda: "newton",
     )
+
+    assert (spec.trigger, spec.step, spec.publish_hz) == ("physics_step", 2, 30)
+    (warning,) = sensor_io_warnings(caplog)
+    assert "Could not query physics rate, falling back to 60.0 Hz" in warning
 
 
 def test_setup_sensor_io_without_rates_skips_rate_providers(
     sensor_io, found, applied_rate_specs, caplog
 ):
+    physics_engine = Mock(side_effect=unexpected_rate_query)
     with caplog.at_level(logging.WARNING, logger="isaac_ros_io.sensor_io"):
         result = sensor_io.setup_sensor_io(
             object(), "/World/robot", sensor_io.SensorIoConfig(), og=object(),
             render_hz=unexpected_rate_query, physics_hz=unexpected_rate_query,
+            physics_engine=physics_engine,
         )
 
+    physics_engine.assert_not_called()
     assert result == applied_rate_specs == build_specs(found)
     assert not sensor_io_warnings(caplog)
 

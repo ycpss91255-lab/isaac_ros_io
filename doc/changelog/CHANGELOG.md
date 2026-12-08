@@ -24,6 +24,7 @@
 - Apply `sensors.rates` kind keys only to sensors of that kind, even when another sensor has the same name (#32).
 - Choose the closest achievable camera and IMU publish rates, comparing playback ticks and physics steps for IMUs and preferring playback when their errors tie (#32).
 - Sensor rate planning reads the stage's physics rate without editing USD and falls back to 60 Hz when no usable rate is available (#32).
+- Sensor rate planning selects the authored physics rate by active engine and uses defaults of 1000 Hz for Newton and 60 Hz for PhysX, with a warning recommending an explicit `sensors.physics_hz` when a default is used (#32).
 - Enabled sensor setup warns before discovery when `sensors.render_hz` or `sensors.physics_hz` is set without `sensors.rates` (#32).
 - Sensor topic overrides and default sensor topics are now rejected when they collide with configured core I/O topics (`/clock`, `/joint_states`, and `/joint_command` by default) (#28).
 - Core I/O now enables the Newton tensor backend when needed so joint state reads and joint commands work under Newton (#25).

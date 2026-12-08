@@ -172,17 +172,20 @@ the Python import path. pytest-cov reports missing lines for
 | `test_setup_sensor_io_imu_kind_rate_ignores_camera_named_imu` | A 100 Hz IMU kind rate applies to `imu_link` and leaves the camera named `imu` without a publish rate override |
 | `test_setup_sensor_io_name_rate_takes_precedence_over_kind_rate` | The front camera uses its 30 Hz name override while the rear camera uses the 15 Hz camera kind rate |
 | `test_setup_sensor_io_rejects_invalid_rate_overrides` | A rate key for an unknown sensor and a rate key naming the discovered LiDAR raise their respective errors before graph creation |
-| `test_setup_sensor_io_resolves_rates_and_logs_plan` | Name overrides take precedence over kind rates, injected providers supply live rates, and plans are logged at INFO |
-| `test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning` | Configured source rates bypass providers and a 24 Hz camera request logs a 20 Hz estimate |
+| `test_setup_sensor_io_resolves_rates_and_logs_plan` | Name overrides take precedence over kind rates, injected providers supply live rates without querying the engine, and plans are logged at INFO |
+| `test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning` | Configured source rates bypass rate and engine providers, and a 24 Hz camera request logs a 20 Hz estimate |
 | `test_setup_sensor_io_warns_and_falls_back_to_60_hz` | Failed or nonpositive render and physics queries log the fallback and use 60 Hz |
 | `test_setup_sensor_io_uses_physics_for_imu_below_render_rate` | Injected render and physics rates of 60 Hz and 200 Hz produce a physics trigger with step 4 for a 50 Hz IMU |
-| `test_stage_physics_hz_reads_scene_rate` | Reads authored PhysX and Newton rates, uses schema defaults, accepts an authored Newton rate without its API, and gives PhysX precedence |
+| `test_stage_physics_hz_reads_scene_rate` | Selects the authored rate by active engine when both rates are present, supports Newton's fallback to the PhysX rate, and infers the engine from the scene without warning when a rate is authored |
+| `test_stage_physics_hz_warns_when_using_default` | Missing scenes or applicable rates use the engine default, including 60 Hz when PhysX ignores an authored Newton rate, and log one warning through the supplied logger naming the rate, engine, and `sensors.physics_hz` |
 | `test_stage_physics_hz_uses_first_scene_in_traversal_order` | Uses the first physics scene in stage traversal order |
-| `test_stage_physics_hz_rejects_unusable_scene` | Raises ValueError for a missing scene, missing rate, or nonpositive rate |
-| `test_physics_rate_queries_leave_usd_layers_unchanged` | Direct rate queries and IMU setup preserve the root and session layers on stages with no scene, a scene without APIs, or a PhysX scene |
-| `test_setup_sensor_io_plans_from_stage_without_simulation_manager` | An authored 200 Hz PhysX rate drives the IMU plan without importing or calling the simulation manager |
-| `test_setup_sensor_io_warns_and_uses_60_hz_without_scene` | A stage without a physics scene logs a warning and plans the IMU rate using 60 Hz |
+| `test_stage_physics_hz_rejects_invalid_authored_rate` | Raises ValueError when the authored Newton rate is zero, negative, or nonfinite even with a valid PhysX rate |
+| `test_physics_rate_queries_leave_usd_layers_unchanged` | Direct rate queries and IMU setup preserve the root and session layers when Newton or an unknown engine has no scene or a bare scene, and when PhysX has an authored rate |
+| `test_setup_sensor_io_uses_simulation_manager_engine_for_stage_rate` | The active Newton engine selects the authored 1000 Hz rate on a PhysX scene and plans a 250 Hz IMU at physics step 4 without calling `get_physics_dt` |
+| `test_setup_sensor_io_plans_imu_from_newton_scene` | An authored 1000 Hz Newton scene plans a 250 Hz IMU at physics step 4 whether the injected engine provider returns Newton or raises |
+| `test_setup_sensor_io_warns_and_uses_60_hz_without_scene` | A stage without a physics scene and with an unknown engine plans the IMU rate using 60 Hz and logs one warning recommending `sensors.physics_hz` |
+| `test_setup_sensor_io_warns_and_uses_60_hz_with_invalid_scene_rate` | An invalid authored Newton rate logs the physics query failure and plans the IMU rate using 60 Hz |
 | `test_setup_sensor_io_warns_about_source_overrides_without_rates` | Render and physics overrides set individually or together produce one warning naming the set keys and `sensors.rates` before discovery, even on a stage without sensors, and leave the resulting specs unchanged |
 | `test_setup_sensor_io_with_rates_does_not_warn_about_source_overrides` | Source overrides produce no warning when publish rates are configured |
-| `test_setup_sensor_io_without_rates_skips_rate_providers` | Default specs are applied without querying source frequencies or logging a warning |
+| `test_setup_sensor_io_without_rates_skips_rate_providers` | Default specs are applied without querying source frequencies or the active engine or logging a warning |
 | `test_import_does_not_load_simulator_dependencies` | Importing `sensor_io` leaves simulator and ROS dependencies unloaded |

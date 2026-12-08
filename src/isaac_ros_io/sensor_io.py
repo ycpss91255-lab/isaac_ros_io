@@ -16,7 +16,11 @@ Optional render_hz and physics_hz override live rates used for planning.
 When sensor I/O is enabled and rates is empty, setup warns before discovery
 if either override is set.
 The default physics provider reads the first physics scene without authoring
-USD. If the query fails, planning logs a warning and uses 60 Hz.
+USD. The active engine determines which authored rate to use, with scene
+metadata and authored Newton rates used to infer an unknown engine.
+Missing rates default to 1000 Hz for Newton and 60 Hz for PhysX or an unknown
+engine, with a warning recommending sensors.physics_hz. If the query fails,
+planning logs a warning and uses 60 Hz.
 RTX LiDAR owns its publish rate. The USD scanRateBaseHz is informational.
 An empty discovery with valid rate keys is logged at INFO.
 """
@@ -29,7 +33,7 @@ from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import Any
 
-from isaac_ros_io import sensors
+from isaac_ros_io import core_graph, sensors
 
 _LOGGER = logging.getLogger(__name__)
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -166,35 +170,59 @@ def _live_render_hz() -> float:
     return 1 / RenderingManager.get_dt()
 
 
-def stage_physics_hz(stage: Any) -> float:
+def stage_physics_hz(
+    stage: Any, engine: str | None = None, logger: logging.Logger | None = None
+) -> float:
     """Read the first physics scene's rate in Hz without editing USD.
 
-    PhysX takes precedence over Newton. Raise ValueError if the stage has
-    no physics scene or its first scene has no usable rate.
+    Newton prefers its authored rate and falls back to an authored PhysX rate.
+    PhysX uses its own authored rate. For an unknown engine, an applied PhysX
+    API takes precedence over an applied Newton API or an authored Newton rate.
+    Warn when using the engine default and raise ValueError for an invalid
+    selected authored rate.
     """
     from pxr import UsdPhysics
 
-    for prim in stage.Traverse():
-        if not prim.IsA(UsdPhysics.Scene):
-            continue
+    if engine not in ("newton", "physx"):
+        engine = "unknown"
+    scene = next((prim for prim in stage.Traverse() if prim.IsA(UsdPhysics.Scene)), None)
+    if scene is not None:
+        newton_attr = scene.GetAttribute("newton:timeStepsPerSecond")
+        newton_authored = bool(newton_attr and newton_attr.HasAuthoredValue())
+        if engine == "unknown":
+            if sensors._has_authored_api(scene, "PhysxSceneAPI"):
+                engine = "physx"
+            elif newton_authored or sensors._has_authored_api(scene, "NewtonSceneAPI"):
+                engine = "newton"
 
-        if sensors._has_authored_api(prim, "PhysxSceneAPI"):
-            attribute = prim.GetAttribute("physxScene:timeStepsPerSecond")
-            fallback = 60.0
-        else:
-            attribute = prim.GetAttribute("newton:timeStepsPerSecond")
-            if not (
-                sensors._has_authored_api(prim, "NewtonSceneAPI")
-                or (attribute and attribute.HasAuthoredValueOpinion())
-            ):
-                raise ValueError(f"Physics scene {prim.GetPath()} has no physics rate")
-            fallback = 1000.0
+        if engine == "newton" and newton_authored:
+            rate = newton_attr.Get()
+            _validate_hz(rate, f"Physics rate for {scene.GetPath()}")
+            return float(rate)
+        if engine in ("newton", "physx"):
+            physx_attr = scene.GetAttribute("physxScene:timeStepsPerSecond")
+            if physx_attr and physx_attr.HasAuthoredValue():
+                rate = physx_attr.Get()
+                _validate_hz(rate, f"Physics rate for {scene.GetPath()}")
+                return float(rate)
 
-        rate = attribute.Get() if attribute and attribute.HasAuthoredValueOpinion() else fallback
-        _validate_hz(rate, f"Physics rate for {prim.GetPath()}")
-        return float(rate)
+    default_hz = 1000.0 if engine == "newton" else 60.0
+    if logger is None:
+        logger = _LOGGER
+    logger.warning(
+        "Assuming %g Hz for physics engine %s. Set sensors.physics_hz explicitly.",
+        default_hz,
+        engine,
+    )
+    return default_hz
 
-    raise ValueError("Stage has no UsdPhysics.Scene prim")
+
+def _query_physics_engine(provider: Callable[[], str | None] | None) -> str | None:
+    get_engine = core_graph._active_physics_engine if provider is None else provider
+    try:
+        return get_engine()
+    except Exception:
+        return None
 
 
 def _resolve_source_hz(
@@ -221,12 +249,14 @@ def setup_sensor_io(
     reserved_topics: Iterable[str] = (),
     render_hz: Callable[[], float] | None = None,
     physics_hz: Callable[[], float] | None = None,
+    physics_engine: Callable[[], str | None] | None = None,
 ) -> list[sensors.PublishSpec]:
     """Discover sensors and apply their publisher specs to OmniGraph.
 
     Enabled setup warns before discovery about source rate overrides set
     without publish rates. When planning publish rates, the default physics
-    provider reads the stage.
+    provider reads the stage using the active engine. A failed engine query
+    leaves the engine unknown for scene-based inference.
     """
     if logger is None:
         logger = _LOGGER
@@ -267,9 +297,12 @@ def setup_sensor_io(
         render = _resolve_source_hz(
             config.render_hz, _live_render_hz if render_hz is None else render_hz, "render", logger
         )
+        engine = None
+        if config.physics_hz is None and physics_hz is None:
+            engine = _query_physics_engine(physics_engine)
         physics = _resolve_source_hz(
             config.physics_hz,
-            (lambda: stage_physics_hz(stage)) if physics_hz is None else physics_hz,
+            (lambda: stage_physics_hz(stage, engine, logger)) if physics_hz is None else physics_hz,
             "physics",
             logger,
         )

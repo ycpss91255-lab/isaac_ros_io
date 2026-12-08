@@ -106,6 +106,11 @@ def test_plan_rate_defaults_to_every_playback_tick(kind):
         (SensorKind.DEPTH_CAMERA, 30, 60, 200, "playback_tick", 2, 30),
         (SensorKind.IMU, 200, 60, 200, "physics_step", 1, 200),
         (SensorKind.IMU, 100, 60, 400, "physics_step", 4, 100),
+        (SensorKind.IMU, 50, 60, 200, "physics_step", 4, 50.0),
+        (SensorKind.IMU, 40, 60, 200, "physics_step", 5, 40.0),
+        (SensorKind.IMU, 30, 60, 60, "playback_tick", 2, 30.0),
+        (SensorKind.IMU, 30, 60, 200, "playback_tick", 2, 30.0),
+        (SensorKind.IMU, 200, 60, 1000, "physics_step", 5, 200.0),
         (SensorKind.IMU, 20, 60, 200, "playback_tick", 3, 20),
         (SensorKind.IMU, 60, 60, 200, "playback_tick", 1, 60),
         (SensorKind.CAMERA, 100, 105, 200, "playback_tick", 1, 105),
@@ -123,11 +128,12 @@ def test_plan_rate_selects_trigger_and_step(kind, rate, render, physics, trigger
 @pytest.mark.parametrize(
     ("kind", "rate", "physics", "trigger", "step", "achieved", "source_limit"),
     [
-        (SensorKind.IMU, 200, 60, "physics_step", 1, 60, "physics"),
+        (SensorKind.IMU, 200, 60, "playback_tick", 1, 60, "render"),
+        (SensorKind.IMU, 100, 30, "playback_tick", 1, 60.0, "render"),
         (SensorKind.CAMERA, 120, 200, "playback_tick", 1, 60, "render"),
         (SensorKind.DEPTH_CAMERA, 62, 200, "playback_tick", 1, 60, "render"),
         (SensorKind.IMU, 200, 195, "physics_step", 1, 195, "physics"),
-        (SensorKind.CAMERA, 25, 60, "playback_tick", 2, 30, None),
+        (SensorKind.CAMERA, 24, 60, "playback_tick", 3, 20.0, None),
         (SensorKind.IMU, 150, 400, "physics_step", 3, 400 / 3, None),
     ],
 )

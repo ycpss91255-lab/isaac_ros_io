@@ -422,7 +422,7 @@ def test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning(
     sensor_io, applied_rate_specs, caplog
 ):
     cfg = sensor_io.parse_sensor_config({"sensors": {
-        "rates": {"camera": 25}, "render_hz": 60, "physics_hz": 200,
+        "rates": {"camera": 24}, "render_hz": 60, "physics_hz": 200,
     }})
 
     result = sensor_io.setup_sensor_io(
@@ -431,13 +431,13 @@ def test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning(
     )
 
     assert result == applied_rate_specs
-    assert (result[0].trigger, result[0].step, result[0].publish_hz) == ("playback_tick", 2, 25)
+    assert (result[0].trigger, result[0].step, result[0].publish_hz) == ("playback_tick", 3, 24)
     warnings = [
         record.getMessage().lower() for record in caplog.records
         if record.levelno == logging.WARNING
     ]
     assert len(warnings) == 1
-    assert all(detail in warnings[0] for detail in ("camera", "25", "30", "hz"))
+    assert all(detail in warnings[0] for detail in ("camera", "24", "20", "hz"))
 
 
 @pytest.mark.parametrize("source", ["render", "physics"])
@@ -483,6 +483,17 @@ def imu_stage():
     stage = Usd.Stage.CreateInMemory()
     stage.DefinePrim("/World/robot/imu", "IsaacImuSensor")
     return stage
+
+
+def test_setup_sensor_io_uses_physics_for_imu_below_render_rate(sensor_io, imu_stage):
+    config = sensor_io.SensorIoConfig(rates={"imu": 50})
+
+    (spec,) = sensor_io.setup_sensor_io(
+        imu_stage, "/World/robot", config, og=FakeOg(),
+        render_hz=lambda: 60, physics_hz=lambda: 200,
+    )
+
+    assert (spec.trigger, spec.step) == ("physics_step", 4)
 
 
 def define_physics_scene(stage, path="/World/physics", *, schemas=(), physx=None, newton=None):
@@ -563,7 +574,7 @@ def test_physics_rate_queries_leave_usd_layers_unchanged(sensor_io, imu_stage, s
         imu_stage, "/World/robot", config, og=FakeOg(), render_hz=lambda: 60
     )
 
-    assert spec.trigger == "physics_step"
+    assert spec.trigger == ("physics_step" if scene_kind == "physx" else "playback_tick")
     assert tuple(layer.ExportToString() for layer in layers) == before
 
 

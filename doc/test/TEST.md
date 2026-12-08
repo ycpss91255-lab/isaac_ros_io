@@ -95,8 +95,8 @@ the Python import path. pytest-cov reports missing lines for
 | `test_import_does_not_load_simulator_dependencies` | Importing the module leaves simulator and ROS dependencies unloaded |
 | `test_qos_profile_json` | QoS settings serialize to the bridge's JSON format |
 | `test_plan_rate_defaults_to_every_playback_tick` | Every sensor kind defaults to playback tick with no requested rate |
-| `test_plan_rate_selects_trigger_and_step` | Plans camera and IMU tick intervals, selects the IMU trigger, and accepts exactly 5% rate error |
-| `test_plan_rate_warns_when_requested_rate_cannot_be_met` | Warns about render or physics limits and rate errors above 5% |
+| `test_plan_rate_selects_trigger_and_step` | Compares playback and physics for IMUs, favors playback on ties, and accepts exactly 5% rate error |
+| `test_plan_rate_warns_when_requested_rate_cannot_be_met` | Names the selected source when its rate is too low and warns about errors above 5%, including a 24 Hz camera that achieves 20 Hz with step 3 |
 | `test_plan_rate_rejects_lidar_publish_rate` | Both RTX LiDAR kinds reject requested publish rates |
 | `test_topic_names` | Sensor kinds produce the expected topic suffixes under normalized namespaces |
 | `test_build_specs` | Each kind produces the expected ROS message, topics, and helper settings |
@@ -156,8 +156,9 @@ the Python import path. pytest-cov reports missing lines for
 | `test_setup_sensor_io_applies_overrides_and_uses_supplied_logger` | Setup forwards discovery and graph options, applies overridden specs, and logs the publisher count and topics through the supplied logger |
 | `test_setup_sensor_io_rejects_invalid_rate_overrides` | Unknown names and LiDAR name overrides are rejected before graph creation |
 | `test_setup_sensor_io_resolves_rates_and_logs_plan` | Name overrides take precedence over kind rates, injected providers supply live rates, and plans are logged at INFO |
-| `test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning` | Configured source rates bypass providers and an unattainable publish rate produces a warning |
+| `test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning` | Configured source rates bypass providers and a 24 Hz camera request logs a 20 Hz estimate |
 | `test_setup_sensor_io_warns_and_falls_back_to_60_hz` | Failed or nonpositive render and physics queries log the fallback and use 60 Hz |
+| `test_setup_sensor_io_uses_physics_for_imu_below_render_rate` | Injected render and physics rates of 60 Hz and 200 Hz produce a physics trigger with step 4 for a 50 Hz IMU |
 | `test_stage_physics_hz_reads_scene_rate` | Reads authored PhysX and Newton rates, uses schema defaults, accepts an authored Newton rate without its API, and gives PhysX precedence |
 | `test_stage_physics_hz_uses_first_scene_in_traversal_order` | Uses the first physics scene in stage traversal order |
 | `test_stage_physics_hz_rejects_unusable_scene` | Raises ValueError for a missing scene, missing rate, or nonpositive rate |

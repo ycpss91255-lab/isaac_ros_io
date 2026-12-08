@@ -5,10 +5,11 @@ matching depth RenderProduct outside /Render are depth cameras, OmniLidar
 prims use the generic LiDAR core API and emitter elevations, and
 IsaacImuSensor prims are IMUs. USD stores no RGB camera resolution, so the
 caller supplies the width and the aperture ratio determines the height.
-Camera and IMU publishers use every playback tick by default. The optional
-publish_hz setting requests a rate using camera frame skipping or IMU trigger
-selection and gating. LiDAR rate_hz records USD scanRateBaseHz for information
-only. The RTX LiDAR owns its publish rate.
+Camera and IMU publishers use every playback tick by default. For a requested
+publish_hz, cameras choose the closest rate through frame skipping. IMUs
+compare gated playback ticks and physics steps, preferring playback on ties.
+LiDAR rate_hz records USD scanRateBaseHz for information only. The RTX LiDAR
+owns its publish rate.
 
 The camera helpers use frameSkipCount, deprecated in Isaac Sim 6.2. The
 replacement omni:sensor:tickRate requires editing the USD prim and can still
@@ -24,6 +25,7 @@ Node type IDs were checked against Isaac Sim 6.2.0.1. The caller injects og.
 """
 
 import json
+import math
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -145,10 +147,21 @@ _PUBLISH_SETTINGS = {
 _GRAPH_ROOT = "/World/isaac_ros_io/sensors"
 
 
+def _best_rate_step(source_hz: float, rate_hz: float) -> tuple[int, float, float]:
+    """Return the step, achieved rate, and relative error for one source."""
+    ratio = source_hz / rate_hz
+    candidates = []
+    for step in (max(1, math.floor(ratio)), max(1, math.ceil(ratio))):
+        achieved_hz = source_hz / step
+        error = abs(achieved_hz - rate_hz) / rate_hz
+        candidates.append((step, achieved_hz, error))
+    return min(candidates, key=lambda candidate: candidate[2])
+
+
 def plan_rate(
     kind: SensorKind, rate_hz: float | None, *, render_hz: float, physics_hz: float
 ) -> RatePlan:
-    """Choose a trigger and estimate the rate from its integer tick interval."""
+    """Minimize relative rate error, preferring smaller steps and playback on ties."""
     if rate_hz is None:
         return RatePlan("playback_tick", 1, None, None)
     kind = SensorKind(kind)
@@ -157,19 +170,25 @@ def plan_rate(
 
     trigger = "playback_tick"
     source_hz = render_hz
-    limit = None
-    if kind == SensorKind.IMU and rate_hz > render_hz:
-        trigger = "physics_step"
-        source_hz = physics_hz
-        if physics_hz < rate_hz:
-            limit = "physics rate must be at least the requested rate"
-    elif kind in _CAMERAS and rate_hz > render_hz:
-        limit = "camera publish rate cannot exceed the render rate"
+    step, achieved_hz, error = _best_rate_step(source_hz, rate_hz)
+    if kind == SensorKind.IMU:
+        physics_step, physics_achieved_hz, physics_error = _best_rate_step(physics_hz, rate_hz)
+        if physics_error < error and not math.isclose(physics_error, error):
+            trigger = "physics_step"
+            source_hz = physics_hz
+            step, achieved_hz, error = physics_step, physics_achieved_hz, physics_error
 
-    step = max(1, round(source_hz / rate_hz))
-    achieved_hz = source_hz / step
+    limit = None
+    if source_hz < rate_hz:
+        if trigger == "physics_step":
+            limit = "physics rate must be at least the requested rate"
+        elif kind in _CAMERAS:
+            limit = "camera publish rate cannot exceed the render rate"
+        else:
+            limit = "render rate must be at least the requested rate"
+
     warning = None
-    if limit or abs(achieved_hz - rate_hz) / rate_hz > 0.05:
+    if limit or error > 0.05:
         warning = f"{kind.value} requested {rate_hz:g} Hz, estimated {achieved_hz:g} Hz"
         if limit:
             warning += f" ({limit})"

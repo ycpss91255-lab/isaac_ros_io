@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from dataclasses import replace
 
 import pytest
 
@@ -39,6 +40,8 @@ LIDAR_HELPER = "isaacsim.ros2.bridge.ROS2RtxLidarHelper"
 READ_SIM_TIME = "isaacsim.core.nodes.IsaacReadSimulationTime"
 READ_IMU = "isaacsim.sensors.physics.IsaacReadIMU"
 PUBLISH_IMU = "isaacsim.ros2.bridge.ROS2PublishImu"
+PHYSICS_STEP = "isaacsim.core.nodes.OnPhysicsStep"
+SIMULATION_GATE = "isaacsim.core.nodes.IsaacSimulationGate"
 
 
 def test_import_does_not_load_simulator_dependencies():
@@ -86,6 +89,70 @@ def test_qos_profile_json():
     custom = QosProfile(reliability="bestEffort", depth=5)
     expected.update(reliability="bestEffort", depth=5)
     assert custom.to_json() == json.dumps(expected, sort_keys=True)
+
+
+@pytest.mark.parametrize("kind", list(SensorKind))
+def test_plan_rate_defaults_to_every_playback_tick(kind):
+    assert sensors.plan_rate(kind, None, render_hz=60, physics_hz=200) == sensors.RatePlan(
+        "playback_tick", 1, None, None
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "rate", "render", "physics", "trigger", "step", "achieved"),
+    [
+        (SensorKind.CAMERA, 30, 58.8, 60, "playback_tick", 2, 29.4),
+        (SensorKind.CAMERA, 30, 60, 60, "playback_tick", 2, 30),
+        (SensorKind.DEPTH_CAMERA, 30, 60, 200, "playback_tick", 2, 30),
+        (SensorKind.IMU, 200, 60, 200, "physics_step", 1, 200),
+        (SensorKind.IMU, 100, 60, 400, "physics_step", 4, 100),
+        (SensorKind.IMU, 20, 60, 200, "playback_tick", 3, 20),
+        (SensorKind.IMU, 60, 60, 200, "playback_tick", 1, 60),
+        (SensorKind.CAMERA, 100, 105, 200, "playback_tick", 1, 105),
+    ],
+)
+def test_plan_rate_selects_trigger_and_step(kind, rate, render, physics, trigger, step, achieved):
+    plan = sensors.plan_rate(kind, rate, render_hz=render, physics_hz=physics)
+
+    assert isinstance(plan, sensors.RatePlan)
+    assert (plan.trigger, plan.step) == (trigger, step)
+    assert plan.achieved_hz == pytest.approx(achieved)
+    assert plan.warning is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "rate", "physics", "trigger", "step", "achieved", "source_limit"),
+    [
+        (SensorKind.IMU, 200, 60, "physics_step", 1, 60, "physics"),
+        (SensorKind.CAMERA, 120, 200, "playback_tick", 1, 60, "render"),
+        (SensorKind.DEPTH_CAMERA, 62, 200, "playback_tick", 1, 60, "render"),
+        (SensorKind.IMU, 200, 195, "physics_step", 1, 195, "physics"),
+        (SensorKind.CAMERA, 25, 60, "playback_tick", 2, 30, None),
+        (SensorKind.IMU, 150, 400, "physics_step", 3, 400 / 3, None),
+    ],
+)
+def test_plan_rate_warns_when_requested_rate_cannot_be_met(
+    kind, rate, physics, trigger, step, achieved, source_limit
+):
+    plan = sensors.plan_rate(kind, rate, render_hz=60, physics_hz=physics)
+
+    assert (plan.trigger, plan.step) == (trigger, step)
+    assert plan.achieved_hz == pytest.approx(achieved)
+    assert plan.warning
+    warning = plan.warning.lower()
+    if source_limit is not None:
+        assert source_limit in warning
+    if abs(achieved - rate) / rate > 0.05:
+        assert kind.value in warning
+        assert str(rate) in warning
+        assert str(int(achieved)) in warning
+        assert "hz" in warning
+
+
+@pytest.mark.parametrize("kind", [SensorKind.LIDAR_2D, SensorKind.LIDAR_3D])
+def test_plan_rate_rejects_lidar_publish_rate(kind):
+    with pytest.raises(ValueError):
+        sensors.plan_rate(kind, 10, render_hz=60, physics_hz=200)
 
 
 @pytest.mark.parametrize(
@@ -227,7 +294,7 @@ def assert_graph_edits(spec, nodes, values, connections, publishers):
         })
         connections.add(("Context.outputs:context", f"{publisher}.inputs:context"))
 
-    assert {key: actual_values[key] for key in values} == values
+    assert actual_values == values
     assert set(actual_connections) == connections
     return actual_values
 
@@ -239,7 +306,10 @@ def assert_graph_edits(spec, nodes, values, connections, publishers):
         (SensorKind.DEPTH_CAMERA, "depth", "32FC1", DEPTH_PRODUCT),
     ],
 )
-def test_camera_graph_edits(kind, helper_type, encoding, render_product):
+@pytest.mark.parametrize(
+    "step", [None, 1, 2, 4], ids=["default", "every-frame", "skip-one", "skip-three"]
+)
+def test_camera_graph_edits(kind, helper_type, encoding, render_product, step):
     spec = PublishSpec(
         f"{HEAD}/optical", "optical", kind, "/robot/optical/image_raw",
         "optical_frame", "sensor_msgs/msg/Image",
@@ -257,6 +327,11 @@ def test_camera_graph_edits(kind, helper_type, encoding, render_product):
     }
     if render_product is not None:
         values["RenderProduct.inputs:renderProductPrim"] = render_product
+    if step is not None:
+        spec = replace(spec, publish_hz=60 / step, step=step)
+        if step > 1:
+            values["ImagePublish.inputs:frameSkipCount"] = step - 1
+            values["CameraInfoPublish.inputs:frameSkipCount"] = step - 1
 
     actual_values = assert_graph_edits(
         spec,
@@ -289,7 +364,7 @@ def test_camera_graph_edits(kind, helper_type, encoding, render_product):
 def test_lidar_graph_edits(kind, helper_type, suffix, message):
     spec = PublishSpec(
         f"{BASE}/lidar", "lidar", kind, f"/robot/lidar/{suffix}", "lidar_frame",
-        f"sensor_msgs/msg/{message}", QosProfile(depth=5), helper_type=helper_type,
+        f"sensor_msgs/msg/{message}", QosProfile(depth=5), rate_hz=10.0, helper_type=helper_type,
     )
     assert_graph_edits(
         spec,
@@ -334,7 +409,48 @@ def test_imu_graph_edits():
     assert "ReadIMU.inputs:readGravity" not in actual_values
 
 
+@pytest.mark.parametrize(
+    ("trigger", "step", "node", "node_type", "output", "rate"),
+    [
+        ("playback_tick", 3, "OnPlaybackTick", TICK, "tick", 20),
+        ("physics_step", 1, "OnPhysicsStep", PHYSICS_STEP, "step", 200),
+        ("physics_step", 4, "OnPhysicsStep", PHYSICS_STEP, "step", 100),
+    ],
+)
+def test_rated_imu_graph_edits(publish_specs, trigger, step, node, node_type, output, rate):
+    default = publish_specs[0]
+    spec = replace(default, trigger=trigger, step=step, publish_hz=rate)
+    default_nodes, default_values, default_connections = graph_edits(default)
+    expected_nodes = dict(default_nodes)
+    del expected_nodes["OnPlaybackTick"]
+    expected_nodes[node] = node_type
+    expected_values = dict(default_values)
+    expected_connections = set(default_connections) - {
+        ("OnPlaybackTick.outputs:tick", "ReadIMU.inputs:execIn"),
+    }
+    trigger_output = f"{node}.outputs:{output}"
+    if step > 1:
+        expected_nodes["Gate"] = SIMULATION_GATE
+        expected_values["Gate.inputs:step"] = step
+        expected_connections.update([
+            (trigger_output, "Gate.inputs:execIn"),
+            ("Gate.outputs:execOut", "ReadIMU.inputs:execIn"),
+        ])
+    else:
+        expected_connections.add((trigger_output, "ReadIMU.inputs:execIn"))
+
+    nodes, values, connections = graph_edits(spec)
+
+    assert dict(nodes) == expected_nodes
+    assert dict(values) == expected_values
+    assert set(connections) == expected_connections
+
+
 class FakeOg:
+    class GraphPipelineStage:
+        GRAPH_PIPELINE_STAGE_SIMULATION = object()
+        GRAPH_PIPELINE_STAGE_ONDEMAND = object()
+
     class FakeController:
         class Keys:
             CREATE_NODES = object()
@@ -372,8 +488,12 @@ def publish_specs():
     ]
 
 
-def test_apply_specs_edits_and_evaluates_each_graph_in_order(publish_specs):
+@pytest.mark.parametrize("trigger", ["playback_tick", "physics_step"])
+def test_apply_specs_edits_and_evaluates_each_graph_in_order(publish_specs, trigger):
     og = FakeOg()
+    stages = og.GraphPipelineStage
+    if trigger == "physics_step":
+        publish_specs[0] = replace(publish_specs[0], trigger=trigger, publish_hz=200)
     paths = apply_specs(publish_specs, og)
     assert paths == [
         "/World/isaac_ros_io/sensors/imu_sensor",
@@ -387,9 +507,13 @@ def test_apply_specs_edits_and_evaluates_each_graph_in_order(publish_specs):
         nodes, values, connects = graph_edits(spec)
         edit_call, evaluate_call = calls[2 * index:2 * index + 2]
         graph = edit_call[3]
+        stage = (
+            stages.GRAPH_PIPELINE_STAGE_ONDEMAND if index == 0 and trigger == "physics_step"
+            else stages.GRAPH_PIPELINE_STAGE_SIMULATION
+        )
         assert edit_call[:3] == (
             "edit",
-            {"graph_path": path, "evaluator_name": "execution"},
+            {"graph_path": path, "evaluator_name": "execution", "pipeline_stage": stage},
             {keys.CREATE_NODES: nodes, keys.SET_VALUES: values, keys.CONNECT: connects},
         )
         assert evaluate_call[0] == "evaluate_sync"

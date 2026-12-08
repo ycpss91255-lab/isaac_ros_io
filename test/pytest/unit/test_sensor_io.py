@@ -41,6 +41,9 @@ def test_parse_sensor_config_defaults(sensor_io, config):
     assert dict(cfg.topics) == {}
     assert cfg.graph_root == "/World/isaac_ros_io/sensors"
     assert cfg.default_width == 1280
+    assert dict(cfg.rates) == {}
+    assert cfg.render_hz is None
+    assert cfg.physics_hz is None
 
 
 def test_parse_sensor_config_accepts_read_only_overrides(sensor_io):
@@ -62,6 +65,47 @@ def test_parse_sensor_config_accepts_read_only_overrides(sensor_io):
     assert dict(cfg.topics) == topics
     assert cfg.graph_root == "/World/Robot/SensorGraphs"
     assert cfg.default_width == 640
+
+
+def test_parse_sensor_config_accepts_and_copies_rates(sensor_io):
+    rates = {"camera": 30, "depth_camera": 29.4, "imu": 200, "_front2": 25}
+    cfg = sensor_io.parse_sensor_config({"sensors": {
+        "rates": MappingProxyType(rates), "render_hz": 58.8, "physics_hz": 200,
+    }})
+
+    rates["camera"] = 10
+    assert isinstance(cfg.rates, MappingProxyType)
+    assert dict(cfg.rates) == {"camera": 30, "depth_camera": 29.4, "imu": 200, "_front2": 25}
+    assert cfg.render_hz == 58.8
+    assert cfg.physics_hz == 200
+
+
+@pytest.mark.parametrize("field", ["rates", "render_hz", "physics_hz"])
+@pytest.mark.parametrize(
+    "invalid_hz", [True, False, float("nan"), float("inf"), -float("inf"), 0, -1, "30"],
+    ids=["true", "false", "nan", "positive-inf", "negative-inf", "zero", "negative", "string"],
+)
+def test_parse_sensor_config_rejects_invalid_hz(sensor_io, field, invalid_hz):
+    valid = {"rgb": 30} if field == "rates" else 30
+    invalid = {"rgb": invalid_hz} if field == "rates" else invalid_hz
+    sensor_io.parse_sensor_config({"sensors": {field: valid}})
+
+    with pytest.raises(ValueError):
+        sensor_io.parse_sensor_config({"sensors": {field: invalid}})
+
+
+@pytest.mark.parametrize("rates", [[], "rgb", {1: 30}, {"front/rgb": 30}, {"rgb": None}])
+def test_parse_sensor_config_rejects_invalid_rate_mapping(sensor_io, rates):
+    sensor_io.parse_sensor_config({"sensors": {"rates": {"rgb": 30}}})
+
+    with pytest.raises((TypeError, ValueError)):
+        sensor_io.parse_sensor_config({"sensors": {"rates": rates}})
+
+
+@pytest.mark.parametrize("key", ["lidar_2d", "lidar_3d"])
+def test_parse_sensor_config_rejects_lidar_kind_rate(sensor_io, key):
+    with pytest.raises(ValueError, match=r"(?i)RTX.*LiDAR.*rate"):
+        sensor_io.parse_sensor_config({"sensors": {"rates": {key: 10}}})
 
 
 @pytest.mark.parametrize("value", [[], "rgb", False])
@@ -299,6 +343,143 @@ def test_setup_sensor_io_applies_overrides_and_uses_supplied_logger(
         assert spec.topic in messages
         if spec.info_topic is not None:
             assert spec.info_topic in messages
+
+
+@pytest.mark.parametrize(
+    ("key", "message"),
+    [("missing_sensor", r"missing_sensor"), ("scan", r"(?i)RTX.*LiDAR.*rate")],
+)
+def test_setup_sensor_io_rejects_invalid_rate_overrides(sensor_io, found, monkeypatch, key, message):
+    def apply(*args, **kwargs):
+        pytest.fail("An invalid rate override must prevent applying sensor specs")
+
+    monkeypatch.setattr(sensor_io.sensors, "discover_sensors", lambda *args, **kwargs: found)
+    monkeypatch.setattr(sensor_io.sensors, "apply_specs", apply)
+    cfg = sensor_io.parse_sensor_config({"sensors": {
+        "rates": {key: 10}, "render_hz": 60, "physics_hz": 200,
+    }})
+
+    with pytest.raises(ValueError, match=message):
+        sensor_io.setup_sensor_io(object(), "/World/robot", cfg, og=object())
+
+
+@pytest.fixture
+def applied_rate_specs(sensor_io, found, monkeypatch):
+    applied = []
+    monkeypatch.setattr(sensor_io.sensors, "discover_sensors", lambda *args, **kwargs: found)
+    monkeypatch.setattr(
+        sensor_io.sensors, "apply_specs", lambda specs, *args, **kwargs: applied.extend(specs)
+    )
+    return applied
+
+
+def test_setup_sensor_io_resolves_rates_and_logs_plan(
+    sensor_io, found, applied_rate_specs, caplog
+):
+    found[1] = replace(found[1], name="body_imu", path="/World/robot/body_imu")
+    cfg = sensor_io.parse_sensor_config({"sensors": {
+        "rates": {"camera": 15, "rgb": 23, "imu": 100},
+    }})
+    queries = []
+
+    def render_hz():
+        queries.append("render")
+        return 72
+
+    def physics_hz():
+        queries.append("physics")
+        return 300
+
+    logger = logging.getLogger("test_sensor_io.rate_plan")
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        result = sensor_io.setup_sensor_io(
+            object(), "/World/robot", cfg, og=object(), logger=logger,
+            render_hz=render_hz, physics_hz=physics_hz,
+        )
+
+    camera, imu, scan = build_specs(found)
+    assert result == applied_rate_specs == [
+        replace(camera, trigger="playback_tick", step=3, publish_hz=23),
+        replace(imu, trigger="physics_step", step=3, publish_hz=100),
+        scan,
+    ]
+    assert sorted(queries) == ["physics", "render"]
+    info_messages = "\n".join(
+        record.getMessage() for record in caplog.records
+        if record.name == logger.name and record.levelno == logging.INFO
+    )
+    assert "playback_tick" in info_messages
+    assert "physics_step" in info_messages
+
+
+def unexpected_rate_query():
+    pytest.fail("The rate provider should not be queried")
+
+
+def test_setup_sensor_io_uses_configured_rates_and_logs_planning_warning(
+    sensor_io, applied_rate_specs, caplog
+):
+    cfg = sensor_io.parse_sensor_config({"sensors": {
+        "rates": {"camera": 25}, "render_hz": 60, "physics_hz": 200,
+    }})
+
+    result = sensor_io.setup_sensor_io(
+        object(), "/World/robot", cfg, og=object(),
+        render_hz=unexpected_rate_query, physics_hz=unexpected_rate_query,
+    )
+
+    assert result == applied_rate_specs
+    assert (result[0].trigger, result[0].step, result[0].publish_hz) == ("playback_tick", 2, 25)
+    warnings = [
+        record.getMessage().lower() for record in caplog.records
+        if record.levelno == logging.WARNING
+    ]
+    assert len(warnings) == 1
+    assert all(detail in warnings[0] for detail in ("camera", "25", "30", "hz"))
+
+
+@pytest.mark.parametrize("source", ["render", "physics"])
+@pytest.mark.parametrize("failure", [ImportError, RuntimeError, 0, -10], ids=[
+    "import-error", "runtime-error", "zero", "negative",
+])
+def test_setup_sensor_io_warns_and_falls_back_to_60_hz(
+    sensor_io, applied_rate_specs, caplog, source, failure
+):
+    def unavailable_hz():
+        if isinstance(failure, type):
+            raise failure("Live rate unavailable")
+        return failure
+
+    if source == "render":
+        settings = {"rates": {"camera": 30}, "physics_hz": 200}
+        target, expected_trigger, expected_step = 0, "playback_tick", 2
+    else:
+        settings = {"rates": {"imu": 30}, "render_hz": 20}
+        target, expected_trigger, expected_step = 1, "physics_step", 2
+    cfg = sensor_io.parse_sensor_config({"sensors": settings})
+    providers = {"render_hz": unexpected_rate_query, "physics_hz": unexpected_rate_query}
+    providers[f"{source}_hz"] = unavailable_hz
+
+    result = sensor_io.setup_sensor_io(object(), "/World/robot", cfg, og=object(), **providers)
+
+    assert result == applied_rate_specs
+    spec = result[target]
+    assert (spec.trigger, spec.step, spec.publish_hz) == (expected_trigger, expected_step, 30)
+    assert any(
+        record.levelno == logging.WARNING
+        and re.search(r"\b60(?:\.0+)?\s*hz\b", record.getMessage(), re.I)
+        and source in record.getMessage().lower()
+        for record in caplog.records
+    )
+
+
+def test_setup_sensor_io_without_rates_skips_rate_providers(sensor_io, found, applied_rate_specs):
+    result = sensor_io.setup_sensor_io(
+        object(), "/World/robot", sensor_io.SensorIoConfig(), og=object(),
+        render_hz=unexpected_rate_query, physics_hz=unexpected_rate_query,
+    )
+
+    assert result == applied_rate_specs == build_specs(found)
 
 
 def test_import_does_not_load_simulator_dependencies():

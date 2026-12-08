@@ -76,6 +76,7 @@ the Python import path. pytest-cov reports missing lines for
 | `test_build_command_rejects_mismatched_length` | Rejects a command field with a mismatched length and names the field |
 | `test_build_command_rejects_duplicate_names` | Rejects duplicate joint names in one message |
 | `test_build_command_clamps_velocity` | Checks signed, zero, exact, missing, and infinite velocity cases |
+| `test_build_command_converts_prismatic_targets_after_clamping` | Clamps prismatic velocity in SI, converts prismatic position and velocity to stage units, and preserves revolute velocity, effort, NaN, and SI clamp records |
 | `test_core_graph_data_classes_are_frozen` | Config, graph spec, and command result reject field reassignment |
 | `test_relay_does_not_write_before_first_message` | Empty or None subscriber joint names leave controller inputs untouched |
 | `test_relay_reads_subscriber_outputs_and_writes_controller_inputs` | Relays aligned values and writes empty lists for unused fields, including a None subscriber output |
@@ -86,7 +87,9 @@ the Python import path. pytest-cov reports missing lines for
 | `test_velocity_limits_reads_finite_authored_limits_under_root` | Reads valid authored limits in the articulation subtree at one meter per stage unit and converts revolute limits to radians per second |
 | `test_velocity_limits_converts_prismatic_limits_to_meters` | Converts prismatic limits to meters per second on a centimeter stage and checks revolute limits still convert from degrees to radians per second |
 | `test_velocity_limits_rejects_invalid_root` | Rejects a missing articulation root |
+| `test_stage_unit_scales_maps_prismatic_joints_to_stage_units` | Maps prismatic joints in the articulation subtree to stage units per meter and rejects a missing root |
 | `test_setup_core_io_applies_graph_and_retains_subscription` | Applies the graph, registers the relay, retains the subscription, and logs the setup |
+| `test_setup_core_io_writes_prismatic_commands_in_stage_units` | Writes mixed prismatic and revolute commands in controller order on a centimeter stage and reports clamped velocity in SI |
 | `test_setup_core_io_registers_pre_step_callback_by_default` | Registers the relay with `SimulationManager` for `PHYSICS_PRE_STEP`, retains the callback ID, and writes wheel commands when invoked with a step duration and context |
 | `test_setup_core_io_skips_subscription_for_all_passive_joints` | Builds a publisher-only graph for an all-passive articulation |
 | `test_setup_core_io_rejects_invalid_config_before_accessing_graph` | Rejects invalid settings before using the graph API |

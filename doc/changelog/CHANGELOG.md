@@ -16,5 +16,8 @@
 - Exposed Isaac Sim's bundled OpenUSD (`omni.usd.libs`) to pytest in `devel-test` so the drive-mode USD tests run instead of being skipped (#24).
 - Added `core_io.publish_every_n_steps` decimation via `IsaacSimulationGate` for `/clock` and `/joint_states`, registered the relay through `SimulationManager` with `PHYSICS_PRE_STEP` for both PhysX and Newton, and converted prismatic velocity limits to m/s using the stage's `metersPerUnit` (#25).
 
+### Fixed
+- The relay now converts prismatic position and velocity commands from SI to stage units after clamping velocity in SI, fixing the 100× command error on centimetre stages. Efforts pass through unconverted, and `/joint_states` publishes prismatic positions and velocities in SI via `stageMetersPerUnit` (#25).
+
 ### Removed
 - Removed the standalone `ci.yaml` workflow (#22).

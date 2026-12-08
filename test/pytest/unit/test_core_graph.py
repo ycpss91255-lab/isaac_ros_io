@@ -463,6 +463,35 @@ def test_build_command_clamps_velocity(velocity, limit, expected, clamped):
     assert result.ignored == ()
 
 
+@pytest.mark.parametrize(
+    ("velocity", "expected_velocity", "clamped"),
+    [(0.5, 30.0, (("slider_velocity", 0.5, 0.3),)), (math.nan, None, ())],
+    ids=["clamped", "nan"],
+)
+def test_build_command_converts_prismatic_targets_after_clamping(
+    velocity, expected_velocity, clamped,
+):
+    joints = ("slider_position", "slider_velocity", "wheel", "slider_effort")
+    result = core_graph.build_command(
+        joints, [0.5, 0.0, 0.0, 0.0], [0.0, velocity, 3.0, 0.0], [0.0, 0.0, 0.0, 7.0],
+        modes={
+            "slider_position": JointMode.POSITION,
+            "slider_velocity": JointMode.VELOCITY,
+            "wheel": JointMode.VELOCITY,
+            "slider_effort": JointMode.EFFORT,
+        },
+        command_joints=joints,
+        velocity_limits={"slider_velocity": 0.3},
+        unit_scales={"slider_position": 100.0, "slider_velocity": 100.0, "slider_effort": 100.0},
+    )
+
+    assert_command_arrays(
+        result, positions=(50.0, None, None, None),
+        velocities=(None, expected_velocity, 3.0, None), efforts=(None, None, None, 7.0),
+    )
+    assert result.clamped == clamped
+
+
 def test_core_graph_data_classes_are_frozen():
     cfg = core_graph.CoreIoConfig()
     spec = core_graph.build_core_graph_spec(ROBOT, MODES, cfg)
@@ -663,6 +692,21 @@ def test_velocity_limits_rejects_invalid_root(robot_stage):
         core_graph.velocity_limits(stage, "/World/missing")
 
 
+def test_stage_unit_scales_maps_prismatic_joints_to_stage_units(robot_stage):
+    from pxr import UsdGeom
+
+    stage, physics = robot_stage
+    UsdGeom.SetStageMetersPerUnit(stage, 0.01)
+    physics.PrismaticJoint.Define(stage, f"{ROBOT}/slider")
+    physics.RevoluteJoint.Define(stage, f"{ROBOT}/wheel")
+    physics.FixedJoint.Define(stage, f"{ROBOT}/fixed")
+    physics.PrismaticJoint.Define(stage, "/World/other/outside")
+
+    assert core_graph.stage_unit_scales(stage, ROBOT) == {"slider": 100.0}
+    with pytest.raises(ValueError):
+        core_graph.stage_unit_scales(stage, "/World/missing")
+
+
 @pytest.fixture
 def wheel_stage(robot_stage):
     from pxr import Sdf
@@ -711,6 +755,63 @@ def test_setup_core_io_applies_graph_and_retains_subscription(wheel_stage, caplo
     info = " ".join(record.getMessage() for record in caplog.records if record.levelno == logging.INFO)
     for value in (GRAPH, "clock", "joint_states", "joint_command", "2"):
         assert value in info
+
+
+def test_setup_core_io_writes_prismatic_commands_in_stage_units(robot_stage, caplog):
+    from pxr import Sdf, UsdGeom
+
+    stage, physics = robot_stage
+    UsdGeom.SetStageMetersPerUnit(stage, 0.01)
+    for joint_type, name, instance, stiffness, damping in [
+        (physics.PrismaticJoint, "slider_position", "linear", 10.0, 0.0),
+        (physics.PrismaticJoint, "slider_velocity", "linear", 0.0, 10.0),
+        (physics.RevoluteJoint, "hinge_position", "angular", 10.0, 0.0),
+        (physics.RevoluteJoint, "hinge_velocity", "angular", 0.0, 10.0),
+    ]:
+        prim = joint_type.Define(stage, f"{ROBOT}/{name}").GetPrim()
+        drive = physics.DriveAPI.Apply(prim, instance)
+        drive.CreateStiffnessAttr(stiffness)
+        drive.CreateDampingAttr(damping)
+    slider = stage.GetPrimAtPath(f"{ROBOT}/slider_velocity")
+    slider.CreateAttribute("physxJoint:maxJointVelocity", Sdf.ValueTypeNames.Float).Set(30.0)
+
+    og = FakeOg()
+    callbacks = []
+    handle = object()
+
+    def subscribe_step(callback):
+        callbacks.append(callback)
+        return handle
+
+    core = core_graph.setup_core_io(
+        stage, ROBOT, {}, og=og, subscribe_step=subscribe_step,
+        make_target=lambda path: ["T:" + path],
+    )
+
+    assert core.spec.command_joints == (
+        "hinge_position", "hinge_velocity", "slider_position", "slider_velocity",
+    )
+    step, = callbacks
+    names = ["slider_velocity", "slider_position", "hinge_velocity", "hinge_position"]
+    attrs = og.Controller.attributes
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        for velocity, expected in [(0.2, 20.0), (0.5, 30.0)]:
+            set_subscriber_outputs(
+                og, names, positions=[0.0, 0.25, 0.0, 1.5], velocities=[velocity, 0.0, 3.0, 0.0],
+            )
+            step()
+
+            assert attrs[f"{GRAPH}/articulation.inputs:positionCommand"] == pytest.approx(
+                [1.5, math.nan, 25.0, math.nan], nan_ok=True,
+            )
+            assert attrs[f"{GRAPH}/articulation.inputs:velocityCommand"] == pytest.approx(
+                [math.nan, 3.0, math.nan, expected], nan_ok=True,
+            )
+            if velocity == 0.2:
+                assert warnings_from_relay(caplog) == []
+
+    message, = warnings_from_relay(caplog)
+    assert "slider_velocity" in message and "0.5" in message and "0.3" in message
 
 
 def test_setup_core_io_registers_pre_step_callback_by_default(wheel_stage, monkeypatch):

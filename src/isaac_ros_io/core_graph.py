@@ -2,7 +2,8 @@
 
 The robot prim defines the subtree for joint discovery and startup warnings.
 The controller's robotPath and the joint reader target the articulation root
-on or below that prim.
+on or below that prim. Articulation root discovery, joint discovery, and
+startup warning scans traverse USD instance proxies.
 
 As in Isaac Sim's own graphs, the trigger runs ROS2SubscribeJointState and
 IsaacArticulationController directly. The subscriber connects jointNames,
@@ -247,7 +248,11 @@ def apply_graph(spec: GraphSpec, og, *, make_target=None):
 
 
 def find_articulation_root(stage, robot_prim: str) -> str:
-    """Return the robot prim or its sole descendant with ArticulationRootAPI."""
+    """Return the robot path if it has ArticulationRootAPI.
+
+    Otherwise, return the path of the sole descendant with the API,
+    including descendants reached through instance proxies.
+    """
 
     from pxr import Usd, UsdPhysics
 
@@ -259,7 +264,7 @@ def find_articulation_root(stage, robot_prim: str) -> str:
         return robot_prim
 
     roots = [
-        str(prim.GetPath()) for prim in Usd.PrimRange(robot)
+        str(prim.GetPath()) for prim in Usd.PrimRange(robot, Usd.TraverseInstanceProxies())
         if prim.HasAPI(UsdPhysics.ArticulationRootAPI)
     ]
     if not roots:
@@ -288,13 +293,16 @@ def _resolve_articulation_root(stage, articulation_root_path):
 
 
 def velocity_limits(stage, articulation_root_path) -> dict[str, float]:
-    """Read finite, nonnegative authored velocity limits in their USD units."""
+    """Read finite, nonnegative authored velocity limits in their USD units.
+
+    Include joints reached through instance proxies below the given root.
+    """
 
     from pxr import Usd, UsdPhysics
 
     root = _resolve_articulation_root(stage, articulation_root_path)
     limits = {}
-    for prim in Usd.PrimRange(root):
+    for prim in Usd.PrimRange(root, Usd.TraverseInstanceProxies()):
         if not (prim.IsA(UsdPhysics.RevoluteJoint) or prim.IsA(UsdPhysics.PrismaticJoint)):
             continue
 
@@ -333,6 +341,7 @@ def startup_warnings(
 ) -> tuple[str, ...]:
     """Read USD and report command caveats for the engine active at attach.
 
+    Scan the robot subtree, including instance proxies.
     If engine detection fails, log a warning and omit Newton-specific caveats.
     """
 
@@ -343,7 +352,8 @@ def startup_warnings(
     meters_per_unit = UsdGeom.GetStageMetersPerUnit(stage)
     if not math.isclose(meters_per_unit, 1.0):
         prismatic_joints = sorted(
-            prim.GetName() for prim in Usd.PrimRange(root) if prim.IsA(UsdPhysics.PrismaticJoint)
+            prim.GetName() for prim in Usd.PrimRange(root, Usd.TraverseInstanceProxies())
+            if prim.IsA(UsdPhysics.PrismaticJoint)
         )
         if prismatic_joints:
             warnings.append(

@@ -6,6 +6,7 @@ import sys
 from dataclasses import FrozenInstanceError, asdict, fields
 from importlib.util import find_spec
 from types import MappingProxyType, ModuleType
+from unittest.mock import Mock
 
 import pytest
 
@@ -14,8 +15,11 @@ from isaac_ros_io.drive_mode import JointMode
 
 
 ROBOT = "/World/robot"
+ARTICULATION_ROOT = f"{ROBOT}/Geometry/base_footprint/base_link"
+JOINT_SCOPE = f"{ROBOT}/Physics"
 GRAPH = "/IsaacRosIo/CoreGraph"
 LOGGER = "isaac_ros_io.core_graph"
+NEWTON_TENSORS = "isaacsim.physics.newton.tensors"
 WHEELS = ("wheel_left_joint", "wheel_right_joint")
 MODES = {WHEELS[1]: JointMode.VELOCITY, "caster": JointMode.PASSIVE, WHEELS[0]: JointMode.VELOCITY}
 NODE_TYPES = {
@@ -123,7 +127,7 @@ def test_parse_rejects_duplicate_topics(field, topic):
         core_graph.parse_core_config({"core_io": {field: topic}})
 
 
-def assert_wheel_graph(spec, trigger, exec_source, pipeline_stage):
+def assert_wheel_graph(spec, trigger, exec_source, pipeline_stage, *, articulation_root=ROBOT):
     assert isinstance(spec, core_graph.GraphSpec)
     assert core_graph.NODE_TYPES == NODE_TYPES
     assert spec.graph_path == GRAPH
@@ -160,10 +164,10 @@ def assert_wheel_graph(spec, trigger, exec_source, pipeline_stage):
         "joint_states.inputs:queueSize": 1,
         "joint_command.inputs:topicName": "joint_command",
         "joint_command.inputs:queueSize": 1,
-        "articulation.inputs:robotPath": ROBOT,
+        "articulation.inputs:robotPath": articulation_root,
     }
     assert spec.command_joints == WHEELS
-    assert spec.targets == (("read_joints.inputs:prim", ROBOT),)
+    assert spec.targets == (("read_joints.inputs:prim", articulation_root),)
 
 
 @pytest.mark.parametrize(("trigger", "exec_source", "pipeline_stage"), TRIGGERS)
@@ -172,6 +176,14 @@ def test_build_wheel_graph(trigger, exec_source, pipeline_stage):
 
     assert "gate" not in dict(spec.nodes)
     assert_wheel_graph(spec, trigger, exec_source, pipeline_stage)
+
+
+def test_build_targets_explicit_articulation_root():
+    spec = core_graph.build_core_graph_spec(
+        ROBOT, MODES, core_graph.CoreIoConfig(), articulation_root=ARTICULATION_ROOT,
+    )
+
+    assert_wheel_graph(spec, *TRIGGERS[0], articulation_root=ARTICULATION_ROOT)
 
 
 @pytest.mark.parametrize(("trigger", "exec_source", "pipeline_stage"), TRIGGERS)
@@ -269,6 +281,14 @@ def test_build_rejects_invalid_robot_prim(robot_prim):
         core_graph.build_core_graph_spec(robot_prim, MODES, core_graph.CoreIoConfig())
 
 
+@pytest.mark.parametrize("articulation_root", ["relative", "", "/", "/robot/", 42])
+def test_build_rejects_invalid_articulation_root(articulation_root):
+    with pytest.raises(ValueError, match="articulation_root"):
+        core_graph.build_core_graph_spec(
+            ROBOT, MODES, core_graph.CoreIoConfig(), articulation_root=articulation_root,
+        )
+
+
 class FakeController:
     class Keys:
         CREATE_NODES = object()
@@ -364,14 +384,70 @@ def test_core_graph_data_classes_are_frozen():
 
 
 @pytest.fixture
-def robot_stage():
+def robot_stage_without_root():
     pytest.importorskip("pxr", reason="pxr (OpenUSD) is required for USD tests")
     from pxr import Usd, UsdGeom, UsdPhysics
 
     stage = Usd.Stage.CreateInMemory()
-    robot = UsdGeom.Xform.Define(stage, ROBOT)
-    UsdPhysics.ArticulationRootAPI.Apply(robot.GetPrim())
+    UsdGeom.Xform.Define(stage, ROBOT)
     return stage, UsdPhysics
+
+
+@pytest.fixture
+def robot_stage(robot_stage_without_root):
+    stage, physics = robot_stage_without_root
+    physics.ArticulationRootAPI.Apply(stage.GetPrimAtPath(ROBOT))
+    return stage, physics
+
+
+@pytest.fixture
+def nested_articulation_stage(robot_stage_without_root):
+    from pxr import UsdGeom
+
+    stage, physics = robot_stage_without_root
+    base_link = UsdGeom.Xform.Define(stage, ARTICULATION_ROOT).GetPrim()
+    physics.RigidBodyAPI.Apply(base_link)
+    physics.ArticulationRootAPI.Apply(base_link)
+    UsdGeom.Scope.Define(stage, JOINT_SCOPE)
+    return stage, physics
+
+
+def test_find_articulation_root_prefers_robot_prim(robot_stage):
+    stage, physics = robot_stage
+    physics.ArticulationRootAPI.Apply(stage.DefinePrim(ARTICULATION_ROOT, "Xform"))
+
+    assert core_graph.find_articulation_root(stage, ROBOT) == ROBOT
+
+
+def test_find_articulation_root_finds_nested_root(wheel_stage):
+    assert core_graph.find_articulation_root(wheel_stage, ROBOT) == ARTICULATION_ROOT
+
+
+def test_find_articulation_root_rejects_missing_robot_prim(robot_stage):
+    stage, _ = robot_stage
+    path = "/World/missing"
+
+    with pytest.raises(ValueError, match=f"Robot prim does not exist: {path}"):
+        core_graph.find_articulation_root(stage, path)
+
+
+def test_find_articulation_root_rejects_missing_api(robot_stage_without_root):
+    stage, _ = robot_stage_without_root
+
+    with pytest.raises(ValueError, match=f"No prim with ArticulationRootAPI under robot prim {ROBOT}"):
+        core_graph.find_articulation_root(stage, ROBOT)
+
+
+def test_find_articulation_root_lists_multiple_roots(nested_articulation_stage):
+    stage, physics = nested_articulation_stage
+    other_root = f"{ROBOT}/Geometry/other_base_link"
+    physics.ArticulationRootAPI.Apply(stage.DefinePrim(other_root, "Xform"))
+
+    with pytest.raises(ValueError, match=f"Multiple articulation roots under robot prim {ROBOT}:") as exc:
+        core_graph.find_articulation_root(stage, ROBOT)
+
+    assert ARTICULATION_ROOT in str(exc.value)
+    assert other_root in str(exc.value)
 
 
 def test_velocity_limits_reads_finite_authored_limits_under_root(robot_stage):
@@ -410,18 +486,19 @@ def test_velocity_limits_rejects_invalid_root(robot_stage):
 
 
 @pytest.fixture
-def wheel_stage(robot_stage):
+def wheel_stage(nested_articulation_stage):
     from pxr import Sdf, UsdGeom
 
-    stage, physics = robot_stage
+    stage, physics = nested_articulation_stage
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
     for name in reversed(WHEELS):
-        joint = physics.RevoluteJoint.Define(stage, f"{ROBOT}/{name}")
+        joint = physics.RevoluteJoint.Define(stage, f"{JOINT_SCOPE}/{name}")
         drive = physics.DriveAPI.Apply(joint.GetPrim(), "angular")
         drive.CreateStiffnessAttr(0.0)
         drive.CreateDampingAttr(10.0)
-    physics.RevoluteJoint.Define(stage, f"{ROBOT}/caster")
-    left = stage.GetPrimAtPath(f"{ROBOT}/{WHEELS[0]}")
+    physics.RevoluteJoint.Define(stage, f"{JOINT_SCOPE}/caster")
+    physics.FixedJoint.Define(stage, f"{JOINT_SCOPE}/fixed")
+    left = stage.GetPrimAtPath(f"{JOINT_SCOPE}/{WHEELS[0]}")
     left.CreateAttribute("physxJoint:maxJointVelocity", Sdf.ValueTypeNames.Float).Set(719.635)
     return stage
 
@@ -540,7 +617,7 @@ def test_startup_warnings_order(wheel_stage):
     from pxr import UsdGeom, UsdPhysics
 
     UsdGeom.SetStageMetersPerUnit(wheel_stage, 0.01)
-    UsdPhysics.PrismaticJoint.Define(wheel_stage, f"{ROBOT}/slider")
+    UsdPhysics.PrismaticJoint.Define(wheel_stage, f"{JOINT_SCOPE}/slider")
 
     warnings = core_graph.startup_warnings(
         wheel_stage, ROBOT, MODES, physics_engine=lambda: "newton",
@@ -551,6 +628,64 @@ def test_startup_warnings_order(wheel_stage):
     assert "slider" in prismatic and "stage units" in prismatic
     assert "Newton" in newton and WHEELS[0] in newton
     assert "caster" in passive and "/joint_command" in passive
+
+
+@pytest.mark.parametrize(
+    ("engine", "enabled", "enable_result"),
+    [
+        ("newton", False, True),
+        ("newton", True, True),
+        ("physx", False, True),
+        (None, False, True),
+        ("newton", False, False),
+    ],
+    ids=["enable-newton", "already-enabled", "physx", "unknown-engine", "enable-failure"],
+)
+def test_setup_core_io_checks_newton_tensors(wheel_stage, engine, enabled, enable_result):
+    og = FakeOg()
+    manager = Mock()
+    manager.is_extension_enabled.return_value = enabled
+    get_extension_manager = Mock(return_value=manager)
+    engine_edit_counts = []
+
+    def physics_engine():
+        engine_edit_counts.append(len(og.Controller.edit_calls))
+        if engine is None:
+            raise RuntimeError("Engine unavailable")
+        return engine
+
+    def enable_extension(name, enable):
+        assert og.Controller.edit_calls == []
+        return enable_result
+
+    manager.set_extension_enabled_immediate.side_effect = enable_extension
+    kwargs = dict(
+        og=og, make_target=lambda path: [path], physics_engine=physics_engine,
+        get_extension_manager=get_extension_manager,
+    )
+    if enable_result:
+        core_graph.setup_core_io(wheel_stage, ROBOT, {}, **kwargs)
+        assert len(og.Controller.edit_calls) == 1
+    else:
+        with pytest.raises(
+            RuntimeError,
+            match=r"^Failed to enable required Newton extension isaacsim\.physics\.newton\.tensors$",
+        ):
+            core_graph.setup_core_io(wheel_stage, ROBOT, {}, **kwargs)
+        assert og.Controller.edit_calls == []
+
+    assert engine_edit_counts == [0]
+    if engine == "newton":
+        get_extension_manager.assert_called_once_with()
+        manager.is_extension_enabled.assert_called_once_with(NEWTON_TENSORS)
+    else:
+        get_extension_manager.assert_not_called()
+        manager.is_extension_enabled.assert_not_called()
+
+    if engine == "newton" and not enabled:
+        manager.set_extension_enabled_immediate.assert_called_once_with(NEWTON_TENSORS, True)
+    else:
+        manager.set_extension_enabled_immediate.assert_not_called()
 
 
 @pytest.mark.parametrize("use_default", [False, True], ids=["injected", "default"])
@@ -580,21 +715,27 @@ def test_setup_core_io_applies_graph_and_logs_warnings(wheel_stage, monkeypatch,
         return "newton"
 
     og = FakeOg()
+    manager = Mock()
+    manager.is_extension_enabled.return_value = True
+    get_extension_manager = Mock(return_value=manager)
     logger = logging.getLogger(LOGGER + ".test")
     with caplog.at_level(logging.INFO, logger=logger.name):
         core = core_graph.setup_core_io(
             wheel_stage, ROBOT, {}, og=og, make_target=lambda path: ["T:" + path],
             logger=logger, physics_engine=None if use_default else injected_engine,
+            get_extension_manager=get_extension_manager,
         )
 
     assert calls == (["default engine"] if use_default else ["injected engine"])
+    manager.is_extension_enabled.assert_called_once_with(NEWTON_TENSORS)
     assert isinstance(core, core_graph.CoreIo)
     assert {field.name for field in fields(core)} == {"spec", "warnings"}
     assert not hasattr(core, "relay")
     assert not hasattr(core, "subscription")
-    assert_wheel_graph(core.spec, "physics_step", "tick.outputs:step", "on_demand")
+    assert_wheel_graph(core.spec, *TRIGGERS[0], articulation_root=ARTICULATION_ROOT)
     assert_graph_edit(
-        og, core.spec, og.GraphPipelineStage.GRAPH_PIPELINE_STAGE_ONDEMAND, ["T:" + ROBOT]
+        og, core.spec, og.GraphPipelineStage.GRAPH_PIPELINE_STAGE_ONDEMAND,
+        ["T:" + ARTICULATION_ROOT],
     )
 
     assert isinstance(core.warnings, tuple)
@@ -606,5 +747,25 @@ def test_setup_core_io_applies_graph_and_logs_warnings(wheel_stage, monkeypatch,
         record.getMessage() for record in records if record.levelno == logging.WARNING
     ) == core.warnings
     info, = (record.getMessage() for record in records if record.levelno == logging.INFO)
-    for value in (GRAPH, "clock", "joint_states", "joint_command", "2"):
+    for value in (GRAPH, f"articulation_root={ARTICULATION_ROOT}", "clock",
+                  "joint_states", "joint_command", "2"):
         assert value in info
+
+
+def test_setup_core_io_warns_for_prismatic_joint_in_sibling_scope(nested_articulation_stage):
+    from pxr import UsdGeom
+
+    stage, physics = nested_articulation_stage
+    UsdGeom.SetStageMetersPerUnit(stage, 0.01)
+    slider = physics.PrismaticJoint.Define(stage, f"{JOINT_SCOPE}/slider")
+    physics.DriveAPI.Apply(slider.GetPrim(), "linear").CreateStiffnessAttr(10.0)
+
+    core = core_graph.setup_core_io(
+        stage, ROBOT, {}, og=FakeOg(), make_target=lambda path: [path],
+        physics_engine=lambda: "physx",
+    )
+
+    warning, = core.warnings
+    assert "0.01" in warning
+    assert "slider" in warning
+    assert "stage units" in warning

@@ -2,7 +2,8 @@
 
 The robot prim defines the subtree for joint discovery and startup warnings.
 The controller's robotPath and the joint reader target the articulation root
-on or below that prim.
+on or below that prim. Articulation root discovery, joint discovery, and
+startup warning scans traverse USD instance proxies.
 
 As in Isaac Sim's own graphs, the trigger runs ROS2SubscribeJointState and
 IsaacArticulationController directly. The subscriber connects jointNames,
@@ -30,7 +31,9 @@ must enforce authored maxJointVelocity limits on Newton, which ignores them.
 
 At attach, warn about prismatic joints on non-metre stages, authored
 velocity limits on Newton, and passive joints without DriveAPI. Engine
-detection runs only at attach. Later engine switches are not reflected.
+detection runs only at attach. If the engine getter raises an exception,
+the module logger warns and treats the engine as unknown. Later engine
+switches are not reflected.
 """
 
 from __future__ import annotations
@@ -245,7 +248,11 @@ def apply_graph(spec: GraphSpec, og, *, make_target=None):
 
 
 def find_articulation_root(stage, robot_prim: str) -> str:
-    """Return the robot prim or its sole descendant with ArticulationRootAPI."""
+    """Return the robot path if it has ArticulationRootAPI.
+
+    Otherwise, return the path of the sole descendant with the API,
+    including descendants reached through instance proxies.
+    """
 
     from pxr import Usd, UsdPhysics
 
@@ -257,7 +264,7 @@ def find_articulation_root(stage, robot_prim: str) -> str:
         return robot_prim
 
     roots = [
-        str(prim.GetPath()) for prim in Usd.PrimRange(robot)
+        str(prim.GetPath()) for prim in Usd.PrimRange(robot, Usd.TraverseInstanceProxies())
         if prim.HasAPI(UsdPhysics.ArticulationRootAPI)
     ]
     if not roots:
@@ -286,13 +293,16 @@ def _resolve_articulation_root(stage, articulation_root_path):
 
 
 def velocity_limits(stage, articulation_root_path) -> dict[str, float]:
-    """Read finite, nonnegative authored velocity limits in their USD units."""
+    """Read finite, nonnegative authored velocity limits in their USD units.
+
+    Include joints reached through instance proxies below the given root.
+    """
 
     from pxr import Usd, UsdPhysics
 
     root = _resolve_articulation_root(stage, articulation_root_path)
     limits = {}
-    for prim in Usd.PrimRange(root):
+    for prim in Usd.PrimRange(root, Usd.TraverseInstanceProxies()):
         if not (prim.IsA(UsdPhysics.RevoluteJoint) or prim.IsA(UsdPhysics.PrismaticJoint)):
             continue
 
@@ -313,17 +323,27 @@ def _active_physics_engine() -> str:
 
 
 def _resolve_physics_engine(physics_engine) -> str | None:
+    """Return the active engine, or log a warning and return None on failure."""
     get_engine = _active_physics_engine if physics_engine is None else physics_engine
     try:
         return get_engine()
-    except Exception:
+    except Exception as exc:
+        _LOGGER.warning(
+            "Failed to detect the active physics engine: %s. "
+            "The Newton tensor backend may not be enabled.",
+            exc,
+        )
         return None
 
 
 def startup_warnings(
     stage, robot_prim, modes: Mapping[str, JointMode], *, physics_engine=None
 ) -> tuple[str, ...]:
-    """Read USD and report command caveats for the engine active at attach."""
+    """Read USD and report command caveats for the engine active at attach.
+
+    Scan the robot subtree, including instance proxies.
+    If engine detection fails, log a warning and omit Newton-specific caveats.
+    """
 
     from pxr import Usd, UsdGeom, UsdPhysics
 
@@ -332,7 +352,8 @@ def startup_warnings(
     meters_per_unit = UsdGeom.GetStageMetersPerUnit(stage)
     if not math.isclose(meters_per_unit, 1.0):
         prismatic_joints = sorted(
-            prim.GetName() for prim in Usd.PrimRange(root) if prim.IsA(UsdPhysics.PrismaticJoint)
+            prim.GetName() for prim in Usd.PrimRange(root, Usd.TraverseInstanceProxies())
+            if prim.IsA(UsdPhysics.PrismaticJoint)
         )
         if prismatic_joints:
             warnings.append(

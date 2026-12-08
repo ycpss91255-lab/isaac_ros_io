@@ -76,19 +76,24 @@ the Python import path. pytest-cov reports missing lines for
 | `test_core_graph_data_classes_are_frozen` | Config and graph spec reject field reassignment |
 | `test_find_articulation_root_prefers_robot_prim` | Uses the robot prim when it and a descendant have ArticulationRootAPI |
 | `test_find_articulation_root_finds_nested_root` | Finds a nested root when joints are in a sibling Physics scope |
+| `test_find_articulation_root_descends_instance_proxies` | Returns the articulation root path under the robot instance |
 | `test_find_articulation_root_rejects_missing_robot_prim` | Reports the missing robot prim path |
 | `test_find_articulation_root_rejects_missing_api` | Raises an error when the robot subtree has no ArticulationRootAPI |
 | `test_find_articulation_root_lists_multiple_roots` | Reports both paths when the robot subtree has two candidate roots |
 | `test_velocity_limits_reads_finite_authored_limits_under_root` | Reads finite nonnegative authored limits for revolute and prismatic joints under the articulation root |
 | `test_velocity_limits_rejects_invalid_root` | Rejects a missing articulation root |
+| `test_joint_discovery_descends_instance_proxies` | Reads drive modes and the authored prismatic velocity limit from both the robot prim and the instance-proxy root |
 | `test_setup_core_io_rejects_invalid_config_before_accessing_graph` | Rejects invalid settings before using the graph API |
 | `test_startup_warnings_prismatic_stage_units` | Warns for prismatic joints on non-metre stages, lists only joints under the root in sorted order, and verifies USD stays unchanged |
 | `test_startup_warnings_newton_authored_velocity_limits` | Warns only on Newton with finite authored limits and lists affected joints in sorted order |
-| `test_startup_warnings_handles_failing_engine_getter` | Suppresses Newton warnings for a wheel with an authored limit in the sibling Physics scope when either engine getter fails |
+| `test_resolve_physics_engine_warns_when_getter_fails` | Returns `None` and logs one warning with the exception text and Newton tensor backend hint |
+| `test_resolve_physics_engine_returns_engine_without_warning` | Returns `newton` without logging a warning when the getter succeeds |
+| `test_startup_warnings_handles_failing_engine_getter` | Logs the exception and Newton tensor backend hint when either engine getter fails and omits the Newton velocity warning for a wheel with an authored limit in the sibling Physics scope |
 | `test_startup_warnings_passive_joints` | Lists passive joints in sorted order and explains they do not respond to command messages |
 | `test_startup_warnings_order` | Returns the prismatic, Newton, and passive warnings for joints in the sibling Physics scope in that order |
 | `test_setup_core_io_checks_newton_tensors` | Enables Newton tensors before applying the graph when needed, skips an already enabled extension, PhysX, and an unknown engine, and raises an error if enabling fails |
 | `test_setup_core_io_applies_graph_and_logs_warnings` | Resolves Newton once with either engine getter, checks the Newton tensors extension, installs the graph with the nested articulation root, logs its path, logs and returns warnings for sibling Physics joints, and registers no callback |
+| `test_setup_core_io_targets_instanced_articulation` | Targets the instance-proxy root for reading and control, discovers the driven joints, connects ROS joint commands, and warns about prismatic stage units |
 | `test_setup_core_io_warns_for_prismatic_joint_in_sibling_scope` | Reports a prismatic joint in the sibling Physics scope during setup on a non-metre stage |
 
 ### test/pytest/unit/test_integration_runner.py

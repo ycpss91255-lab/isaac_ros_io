@@ -10,7 +10,8 @@ NVIDIA Isaac ROS（`isaac_ros_*`）とは別物。
 
 ## 現在の状態
 
-未リリース。`seed/` 以下は isaac から抽出したシードコードのままで、単独では
+未リリース。開発用イメージとスモークテストは利用可能。`seed/` 以下は isaac から
+抽出したシードコードのままで、単独では
 実行できない。目標と検証項目は [#3](https://github.com/ycpss91255-lab/isaac_ros_io/issues/3)、プラグイン
 インターフェースは [#6](https://github.com/ycpss91255-lab/isaac_ros_io/issues/6) を参照。
 
@@ -19,6 +20,12 @@ NVIDIA Isaac ROS（`isaac_ros_*`）とは別物。
 - Isaac Sim 6.x
 - ROS 2 Humble
 - `isaacsim.ros2.bridge` extension
+
+## 開発
+
+開発用イメージは `ycpss91255-lab/base` テンプレートを使い、NVIDIA 公式イメージ
+`nvcr.io/nvidia/isaac-sim:6.2.0.1` をベースにビルドする。ビルドには
+`just docker build`、ビルドとスモークテストの実行には `just docker build test` を使う。
 
 ## 出典
 

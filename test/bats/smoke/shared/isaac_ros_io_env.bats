@@ -21,3 +21,13 @@ setup() {
 @test "bash is available on PATH" {
   assert_cmd_installed bash
 }
+
+@test "base image is the official Isaac Sim 6.2.0.1 image" {
+  run grep -x 'base_image_ref=nvcr.io/nvidia/isaac-sim:6.2.0.1' \
+    /usr/local/share/base/base-image.env
+  assert_success
+}
+
+@test "Isaac Sim python.sh is installed and executable" {
+  assert [ -x /isaac-sim/python.sh ]
+}

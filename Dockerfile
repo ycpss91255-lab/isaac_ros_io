@@ -195,17 +195,24 @@
 # repo's to carry -- and one repo pinning does not conscript every other
 # repo under the org.
 #
-# tool-pin: unpinned base-image -- a MOVING tag, and what to do about it
-# is the consumer-facing decision the block above states in full. Declared
-# so the watch NAMES it on every run rather than letting two builds of one
-# template tag differ in silence; there is no version here to compare.
-ARG BASE_IMAGE="ubuntu:24.04"
+# isaac_ros_io: NVIDIA's official Isaac Sim image (#5), same version as
+# ycpss91255-lab/isaac (Dockerfile ARG BASE_IMAGE at isaac main 3812c094).
+# The plugin must depend on Isaac Sim alone, never on the isaac repo's image.
+ARG BASE_IMAGE="nvcr.io/nvidia/isaac-sim:6.2.0.1"
 # No bare-tag default (was `test-tools:local`): build.sh (local) passes a
 # version-scoped `test-tools:<base-version>` and CI passes
 # `ghcr.io/ycpss91255-lab/test-tools:<version>`, both explicitly. An
 # unset value resolves an empty base image and fails the build loudly
 # rather than silently reusing a stale, wrong-version local image.
 ARG TEST_TOOLS_IMAGE
+
+# Record the official image's runtime uid/gid. The official image runs Kit
+# as a non-root user whose group owns the Kit data/cache dirs; the sys stage
+# adds our user to that group so Kit can write them (same approach as
+# ycpss91255-lab/isaac).
+# hadolint ignore=DL3006
+FROM ${BASE_IMAGE} AS base
+RUN id -u > /tmp/base-uid && id -g > /tmp/base-gid
 
 ############################## sys ##############################
 # hadolint ignore=DL3006
@@ -233,6 +240,11 @@ ARG BASE_IMAGE
 # record into a failed build.
 ARG BASE_IMAGE_DIGEST=""
 
+# The official Isaac Sim image ends with the non-root USER isaac-sim.
+# sys needs root for apt and useradd. devel switches back to a non-root USER,
+# which justifies ignoring DL3002 here. root is always UID 0, so DL3066 does not apply.
+# hadolint ignore=DL3002,DL3066
+USER root
 SHELL ["/bin/bash", "-x", "-euo", "pipefail", "-c"]
 
 # Every apt layer of this file installs through this helper: each attempt
@@ -294,7 +306,16 @@ ENV LANG="en_US.UTF-8"
 ENV LANGUAGE="en_US:en"
 ENV TZ="${TZ}"
 
-# Create user (handle UID/GID conflicts)
+# Kit writes under /isaac-sim/kit/{data,cache}; make them group-writable for
+# the official image's group so our (host-uid) user can run Kit.
+COPY --from=base /tmp/base-uid /tmp/base-gid /etc/isaac/
+RUN official_gid="$(cat /etc/isaac/base-gid)" && \
+    mkdir -p /isaac-sim/kit/data /isaac-sim/kit/cache /isaac-sim/_testoutput && \
+    chgrp "${official_gid}" /isaac-sim/kit/data /isaac-sim/kit/cache /isaac-sim/_testoutput && \
+    chmod g+wx /isaac-sim/kit/data /isaac-sim/kit/cache /isaac-sim/_testoutput
+
+# Create user (handle UID/GID conflicts), then join the official image's
+# group so Kit's data/cache dirs above are writable.
 RUN if getent group "${USER_GID}" >/dev/null; then \
         groupmod -n "${USER_GROUP}" "$(getent group "${USER_GID}" | cut -d: -f1)"; \
     else \
@@ -306,6 +327,12 @@ RUN if getent group "${USER_GID}" >/dev/null; then \
     else \
         useradd -m -l -s /bin/bash -u "${USER_UID}" -g "${USER_GID}" "${USER_NAME}"; \
     fi && \
+    official_gid="$(cat /etc/isaac/base-gid)" && \
+    if ! official_group="$(getent group "${official_gid}" | cut -d: -f1)"; then \
+        official_group="base-${official_gid}"; \
+        groupadd -g "${official_gid}" "${official_group}"; \
+    fi && \
+    usermod -g "${USER_GID}" -aG "${official_group}" "${USER_NAME}" && \
     echo "${USER_NAME} ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
 
 ############################## devel-base ##############################
@@ -590,6 +617,11 @@ COPY --from=test-tools-stage /usr/lib/bats /usr/lib/bats
 RUN ln -sf /opt/bats/bin/bats /usr/local/bin/bats
 
 ENV BATS_LIB_PATH="/usr/lib/bats"
+
+# pytest runs under Isaac Sim's bundled Python, the interpreter the plugin
+# is loaded into. Versions pinned for reproducible test runs.
+RUN /isaac-sim/python.sh -m pip install --no-cache-dir \
+        pytest==8.3.5 pytest-cov==6.1.1
 
 # Smoke test (build-verification type). Per-stage selective COPY: only
 # the shared baseline + THIS stage's own specs, from both the template

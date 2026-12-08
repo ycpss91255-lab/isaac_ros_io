@@ -314,13 +314,12 @@ def test_imu_graph_edits():
         f"{BASE}/imu_sensor", "imu_sensor", SensorKind.IMU, "/robot/imu_sensor/data",
         "imu_frame", "sensor_msgs/msg/Imu", QosProfile(depth=5),
     )
-    assert_graph_edits(
+    actual_values = assert_graph_edits(
         spec,
         [("ReadSimTime", READ_SIM_TIME), ("ReadIMU", READ_IMU), ("ImuPublish", PUBLISH_IMU)],
         {
             "ReadSimTime.inputs:resetOnStop": True,
             "ReadIMU.inputs:imuPrim": spec.prim_path,
-            "ReadIMU.inputs:readGravity": True,
         },
         {
             ("OnPlaybackTick.outputs:tick", "ReadIMU.inputs:execIn"),
@@ -332,6 +331,7 @@ def test_imu_graph_edits():
         },
         {"ImuPublish": spec.topic},
     )
+    assert "ReadIMU.inputs:readGravity" not in actual_values
 
 
 class FakeOg:
@@ -419,10 +419,22 @@ def test_apply_specs_empty_input_makes_no_controller_calls():
     assert og.Controller.calls == []
 
 
+def define_depth_product(stage, path, camera_path, width=320, height=240):
+    from pxr import Gf, Sdf, UsdRender
+
+    product = UsdRender.Product.Define(stage, path)
+    product.GetPrim().SetMetadata(
+        "apiSchemas", Sdf.TokenListOp.CreateExplicit(["OmniSensorDepthSensorSingleViewAPI"])
+    )
+    product.CreateResolutionAttr(Gf.Vec2i(width, height))
+    product.CreateCameraRel().SetTargets([camera_path])
+    return product
+
+
 @pytest.fixture
 def robot_stage():
     pytest.importorskip("pxr", reason="pxr (OpenUSD) not importable in this interpreter")
-    from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdRender
+    from pxr import Sdf, Usd, UsdGeom, UsdPhysics, UsdRender
 
     stage = Usd.Stage.CreateInMemory()
     UsdGeom.Xform.Define(stage, ROBOT)
@@ -437,22 +449,13 @@ def robot_stage():
         camera.CreateFocalLengthAttr(24.0)
         return camera
 
-    def define_depth_product(path, camera):
-        product = UsdRender.Product.Define(stage, path)
-        product.GetPrim().SetMetadata(
-            "apiSchemas", Sdf.TokenListOp.CreateExplicit(["OmniSensorDepthSensorSingleViewAPI"])
-        )
-        product.CreateResolutionAttr(Gf.Vec2i(320, 240))
-        product.CreateCameraRel().SetTargets([camera.GetPath()])
-        return product
-
     front = define_camera(f"{HEAD}/front_cam", 640, 480)
     depth = define_camera(f"{HEAD}/depth_cam", 320, 240)
-    product = define_depth_product(DEPTH_PRODUCT, depth)
+    product = define_depth_product(stage, DEPTH_PRODUCT, depth.GetPath())
     var = UsdRender.Var.Define(stage, f"{DEPTH_PRODUCT}/DistanceToImagePlaneSD")
     var.CreateSourceNameAttr(var.GetPrim().GetName())
     product.CreateOrderedVarsRel().SetTargets([var.GetPath()])
-    define_depth_product("/Render/front_cam_RenderProduct", front)
+    define_depth_product(stage, "/Render/front_cam_RenderProduct", front.GetPath())
 
     for name, rate, elevations in [
         ("scan_lidar", 10, [0.0]),
@@ -489,6 +492,42 @@ def test_discover_sensors_in_prim_range_order(robot_stage, width):
             320, 240, DEPTH_PRODUCT,
         ),
     ]
+
+
+def test_discover_sensors_ignores_render_product_without_depth_api(robot_stage):
+    from pxr import Gf, UsdRender
+
+    camera_path = f"{HEAD}/front_cam"
+    product = UsdRender.Product.Define(robot_stage, "/World/front_rgb_RenderProduct")
+    product.CreateResolutionAttr(Gf.Vec2i(320, 240))
+    product.CreateCameraRel().SetTargets([camera_path])
+
+    assert discover_sensors(robot_stage, ROBOT)[-2] == SensorPrim(
+        camera_path, "front_cam", SensorKind.CAMERA, 1280, 960
+    )
+
+
+def test_discover_sensors_rounds_rgb_height(robot_stage):
+    camera_path = f"{HEAD}/front_cam"
+    camera = robot_stage.GetPrimAtPath(camera_path)
+    camera.GetAttribute("horizontalAperture").Set(3.0)
+    camera.GetAttribute("verticalAperture").Set(2.0)
+
+    assert discover_sensors(robot_stage, ROBOT, default_width=1282)[-2] == SensorPrim(
+        camera_path, "front_cam", SensorKind.CAMERA, 1282, 855
+    )
+
+
+def test_discover_sensors_first_depth_product_wins(robot_stage):
+    camera_path = f"{HEAD}/depth_cam"
+    second_product = f"{DEPTH_PRODUCT}_second"
+    define_depth_product(robot_stage, second_product, camera_path, 160, 120)
+    paths = [str(prim.GetPath()) for prim in robot_stage.Traverse()]
+    assert paths.index(DEPTH_PRODUCT) < paths.index(second_product)
+
+    assert discover_sensors(robot_stage, ROBOT)[-1] == SensorPrim(
+        camera_path, "depth_cam", SensorKind.DEPTH_CAMERA, 320, 240, DEPTH_PRODUCT
+    )
 
 
 def test_discover_sensors_uses_distinct_elevations_and_optional_scan_rate(robot_stage):
@@ -567,7 +606,8 @@ def test_discover_sensors_rejects_lidar_without_elevations(robot_stage, missing_
 
 
 @pytest.mark.parametrize(
-    ("aperture", "value"), [("horizontalAperture", 0.0), ("verticalAperture", -1.0)]
+    ("aperture", "value"),
+    [("horizontalAperture", 0.0), ("horizontalAperture", -1.0), ("verticalAperture", -1.0)],
 )
 def test_discover_sensors_rejects_nonpositive_aperture(robot_stage, aperture, value):
     path = f"{HEAD}/front_cam"

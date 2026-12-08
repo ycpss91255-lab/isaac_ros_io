@@ -639,6 +639,16 @@ USER "${USER}"
 
 RUN bats /smoke_test/
 
+# Run plugin unit tests as the non-root user against the read-only copies.
+# Keep coverage data in /tmp and disable pytest cache and Python bytecode writes.
+WORKDIR /pytest_test
+COPY pyproject.toml plugin.toml /pytest_test/
+COPY src/ /pytest_test/src/
+COPY test/pytest/ /pytest_test/test/pytest/
+RUN COVERAGE_FILE=/tmp/.coverage PYTHONDONTWRITEBYTECODE=1 \
+    /isaac-sim/python.sh -m pytest -p no:cacheprovider \
+        --cov=isaac_ros_io --cov-report=term-missing --cov-fail-under=80
+
 ############################## builder + runtime split (optional) ##############################
 # Three concrete stages for repos that need a separate runtime image
 # (compiled binaries / generated artifacts to ship without dev deps).

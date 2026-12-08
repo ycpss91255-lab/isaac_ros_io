@@ -10,7 +10,7 @@
 - Added the `isaac_ros_io` package with a minimal `attach(stage, robot_prim, config)` entry point, a root `plugin.toml`, and pytest unit tests with an 80% coverage gate in `devel-test` (#23).
 - Added `isaac_ros_io.drive_mode` to classify joint control modes (position/velocity/effort/passive) from USD `DriveAPI` gains (#24).
 - Added `isaac_ros_io.core_graph`. The `attach` entry point now builds the `/clock`, `/joint_states` and `/joint_command` OmniGraph from USD drive modes, with `core_io` config overrides and velocity commands clamped to `physxJoint:maxJointVelocity` with a warning (#25).
-- Added `test/integration/runner.py` and `test/integration/ros_receiver.py`, unit tests for argument parsing, Kit argument assembly, and receiver statistics, and a zh-TW guide for running the integration test (#29).
+- Added `test/integration/runner.py` with 60 Hz fixed time stepping, `test/integration/ros_receiver.py`, unit tests for argument parsing, Kit argument assembly, and receiver statistics, and a zh-TW guide for running the integration test (#29).
 
 ### Changed
 - Consolidated CI into `main.yaml` with a single required `ci-rollup` check and a `merge_group` trigger. Enabled `free_disk_space` and `disable_cache` for the Isaac Sim build (#22).

@@ -190,6 +190,45 @@ def test_simulation_app_config_copies_kit_args(runner, headless):
     assert config == {"headless": headless, "extra_args": ["--/log/level=info"]}
 
 
+def test_play_settings_default(runner):
+    assert runner.PLAY_RATE_HZ == 60
+    assert runner.play_settings() == {
+        "/app/runLoops/main/rateLimitEnabled": True,
+        "/app/runLoops/main/rateLimitFrequency": 60,
+        "/app/player/useFixedTimeStepping": True,
+    }
+
+
+def test_play_settings_custom_rate(runner):
+    assert runner.play_settings(30)["/app/runLoops/main/rateLimitFrequency"] == 30
+
+
+@pytest.mark.parametrize("rate_hz", [0, -1, 1.5, True, "60"])
+def test_play_settings_rejects_invalid_rate(runner, rate_hz):
+    with pytest.raises(ValueError, match="rate_hz"):
+        runner.play_settings(rate_hz)
+
+
+def test_apply_play_settings_sets_each_value_in_order(runner):
+    class RecordingSettings:
+        def __init__(self):
+            self.calls = []
+
+        def set(self, key, value):
+            self.calls.append((key, value))
+
+    settings = RecordingSettings()
+    values = {
+        "/app/runLoops/main/rateLimitFrequency": 30,
+        "/app/runLoops/main/rateLimitEnabled": True,
+        "/app/player/useFixedTimeStepping": True,
+    }
+
+    runner.apply_play_settings(settings, values)
+
+    assert settings.calls == list(values.items())
+
+
 def test_attach_config_resolves_relative_usd(runner, usd_file, monkeypatch):
     monkeypatch.chdir(usd_file.parent)
 

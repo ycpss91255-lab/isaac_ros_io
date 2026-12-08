@@ -23,7 +23,7 @@ docker run --rm --gpus all --network host -e ACCEPT_EULA=Y -e PRIVACY_CONSENT=Y 
 | `--kit-arg` | 額外的 Kit 引數，可重複指定，例如 `--kit-arg=--/log/level=info`。 |
 | `--timeout` | 播放期間的實際時間上限（秒），預設為 `max(60, 4 * seconds)`。 |
 
-程式依序組合引擎引數、`plugin.toml` 的 `kit_args` 與 `--kit-arg`，啟動 Kit 並確認作用中的物理引擎。接著開啟 USD、確認機器人 prim 存在，並在播放前以 `usd_path` 和 `robot_prim` 呼叫一次 `attach`。Newton 會在播放前啟用 warm-start 回呼。最後播放並逐步更新，直到模擬時間達標或發生錯誤。
+程式依序組合引擎引數、`plugin.toml` 的 `kit_args` 與 `--kit-arg`，啟動 Kit 並確認作用中的物理引擎。接著開啟 USD、確認機器人 prim 存在，並在播放前以 `usd_path` 和 `robot_prim` 呼叫一次 `attach`。Newton 會在播放前啟用 warm-start 回呼。播放前，runner 會啟用 60 Hz 主迴圈頻率限制與固定時間步進，每次更新的模擬時間推進 1/timeCodesPerSecond 秒（USD 舞台設定，常見為 60），與 isaac 主程式一致。最後播放並逐步更新，直到模擬時間達標或發生錯誤。
 
 結束碼為 `0`（成功）、`1`（執行失敗）或 `2`（命令列引數錯誤）。執行結果會在關閉 Kit 前輸出一行 `isaac_ros_io runner: {json}`，其中 `status` 為 `ok` 或 `error`。成功時包含 `sim_time`、`wall_time` 和 `updates`，失敗時包含 `error`。
 

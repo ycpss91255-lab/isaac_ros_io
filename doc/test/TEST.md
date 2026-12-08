@@ -104,6 +104,10 @@ the Python import path. pytest-cov reports missing lines for
 | `test_engine_kit_args_rejects_unknown_engine` | Rejects an unsupported engine and names it |
 | `test_build_kit_args_preserves_order_and_inputs` | Combines engine, manifest, and CLI arguments in order without mutating inputs |
 | `test_simulation_app_config_copies_kit_args` | Sets headless mode and copies Kit arguments |
+| `test_play_settings_default` | Checks the exact settings for rate-limited, fixed-step playback at 60 Hz |
+| `test_play_settings_custom_rate` | Sets the playback rate limit to 30 Hz |
+| `test_play_settings_rejects_invalid_rate` | Rejects zero, negative integers, floats, booleans, and strings with a ValueError naming `rate_hz` |
+| `test_apply_play_settings_sets_each_value_in_order` | Records a set call for each setting in dictionary order |
 | `test_attach_config_resolves_relative_usd` | Resolves a relative USD path for attach |
 | `test_attach_config_preserves_usd_url` | Preserves the remote USD URL for attach |
 | `test_wall_timeout` | Applies the default wall timeout formula or an explicit override |

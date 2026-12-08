@@ -18,6 +18,7 @@ from pathlib import Path
 ENGINES = ("physx", "newton")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PLUGIN_TOML = REPO_ROOT / "plugin.toml"
+PLAY_RATE_HZ = 60
 EXIT_OK = 0
 EXIT_FAILURE = 1
 
@@ -72,6 +73,21 @@ def simulation_app_config(headless, kit_args):
     return {"headless": headless, "extra_args": list(kit_args)}
 
 
+def play_settings(rate_hz=PLAY_RATE_HZ):
+    if isinstance(rate_hz, bool) or not isinstance(rate_hz, int) or rate_hz <= 0:
+        raise ValueError("rate_hz must be a positive integer")
+    return {
+        "/app/runLoops/main/rateLimitEnabled": True,
+        "/app/runLoops/main/rateLimitFrequency": rate_hz,
+        "/app/player/useFixedTimeStepping": True,
+    }
+
+
+def apply_play_settings(settings, values):
+    for key, value in values.items():
+        settings.set(key, value)
+
+
 def attach_config(usd, robot_prim):
     usd_path = usd if "://" in usd else str(Path(usd).expanduser().resolve())
     return {"usd_path": usd_path, "robot_prim": robot_prim}
@@ -111,12 +127,14 @@ def _open_stage(app, usd_path):
 
 
 def _play():
+    import carb.settings
     import omni.timeline
     from isaacsim.core.experimental.utils.app import play
 
     timeline = omni.timeline.get_timeline_interface()
     timeline.set_looping(False)
     timeline.set_end_time(1e10)
+    apply_play_settings(carb.settings.get_settings(), play_settings())
     play()
     return timeline
 

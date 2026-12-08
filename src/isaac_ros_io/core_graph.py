@@ -7,26 +7,35 @@ The trigger defaults to isaacsim.core.nodes.OnPhysicsStep, and playback
 can use omni.graph.action.OnPlaybackTick. The trigger runs the clock
 publisher, isaacsim.sensors.physics.IsaacReadJointState, and, for driven
 joints, the command subscriber and IsaacArticulationController. The joint
-reader feeds the joint state publisher.
+reader feeds the joint state publisher. The graph wires
+IsaacReadJointState.outputs:stageMetersPerUnit into ROS2PublishJointState
+so Isaac publishes prismatic positions and velocities in SI on /joint_states.
 
 OnPhysicsStep fires in an on-demand graph (isaac#417). Physics-step
 execution and a queue size of one keep I/O aligned with physics and
-favor fresh samples over backlogs (isaac#418). There is no rate key.
-The rate follows the trigger, and the Isaac host owns the physics rate.
+favor fresh samples over backlogs (isaac#418). The Isaac host owns the
+physics rate, so there is no Hz rate key. With publish_every_n_steps
+greater than one, IsaacSimulationGate decimates /clock and /joint_states
+while commands still apply on every trigger step.
 IsaacReadSimulationTime stamps /clock and /joint_states with simulation
 time so ROS nodes can share that time via use_sim_time.
 
-The subscriber feeds a Python relay instead of wiring directly into the
-controller. A static joint list lets the relay drop passive and unknown
+The subscriber feeds a Python relay that runs on SimulationManager
+PHYSICS_PRE_STEP. A static joint list lets the relay drop passive and unknown
 joints and route each joint's own control field. NaN leaves the target
 unchanged.
 
-Velocity commands exceeding physxJoint:maxJointVelocity are clamped with
-a warning. PhysX already clamps silently, while Newton ignores the limit.
-Revolute limits are authored in deg/s (Jetbot's 719.635 deg/s is 12.56
-rad/s, isaac#419 item 7). Clamping makes both engines follow the asset
-limit and exposes the adjustment. Rejecting would silently keep the
-previous target. The clamp applies only to velocity commands.
+ROS commands use SI (rad, rad/s and N·m for revolute joints, and m, m/s
+and N for prismatic joints). The relay clamps velocity in SI against
+velocity_limits and warns when a limit is exceeded.
+IsaacArticulationController passes targets to Articulation.set_dof_*_targets
+in stage units. After clamping, the relay divides prismatic position and
+velocity by metersPerUnit and leaves revolute targets unchanged.
+
+Effort passes through unconverted. Converting either revolute torque or
+prismatic force would require kilogramsPerUnit and metersPerUnit. Effort
+is already in SI on meter-kilogram stages. On other stages the controller
+interprets the values in the stage's force and torque units.
 """
 
 from __future__ import annotations
@@ -42,6 +51,7 @@ from isaac_ros_io.drive_mode import JointMode
 NODE_TYPES = {
     "physics_step": "isaacsim.core.nodes.OnPhysicsStep",
     "playback_tick": "omni.graph.action.OnPlaybackTick",
+    "gate": "isaacsim.core.nodes.IsaacSimulationGate",
     "context": "isaacsim.ros2.bridge.ROS2Context",
     "sim_time": "isaacsim.core.nodes.IsaacReadSimulationTime",
     "clock": "isaacsim.ros2.bridge.ROS2PublishClock",
@@ -68,6 +78,7 @@ class CoreIoConfig:
     trigger: str = "physics_step"
     queue_size: int = 1
     publish_clock: bool = True
+    publish_every_n_steps: int = 1
     graph_path: str = DEFAULT_GRAPH_PATH
 
 
@@ -109,6 +120,9 @@ def parse_core_config(config: Mapping) -> CoreIoConfig:
         raise ValueError(f"Invalid queue_size: {cfg.queue_size!r}")
     if not isinstance(cfg.publish_clock, bool):
         raise ValueError(f"Invalid publish_clock: {cfg.publish_clock!r}")
+    steps = cfg.publish_every_n_steps
+    if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
+        raise ValueError(f"Invalid publish_every_n_steps: {steps!r}")
     _validate_prim_path(cfg.graph_path, "graph_path")
     return cfg
 
@@ -137,12 +151,21 @@ def build_core_graph_spec(
     exec_source = "tick.outputs:step" if physics_step else "tick.outputs:tick"
 
     nodes = [("tick", NODE_TYPES[cfg.trigger])]
+    values = []
+    connections = []
+    publish_exec_source = exec_source
+    if cfg.publish_every_n_steps > 1:
+        nodes.append(("gate", NODE_TYPES["gate"]))
+        values.append(("gate.inputs:step", cfg.publish_every_n_steps))
+        connections.append((exec_source, "gate.inputs:execIn"))
+        publish_exec_source = "gate.outputs:execOut"
+
     nodes.extend((name, NODE_TYPES[name]) for name in ("context", "sim_time", "read_joints"))
-    connections = [
-        (exec_source, "read_joints.inputs:execIn"),
+    connections.extend([
+        (publish_exec_source, "read_joints.inputs:execIn"),
         ("read_joints.outputs:execOut", "joint_states.inputs:execIn"),
         ("sim_time.outputs:simulationTime", "joint_states.inputs:timeStamp"),
-    ]
+    ])
     connections.extend(
         (f"read_joints.outputs:{name}", f"joint_states.inputs:{name}")
         for name in (
@@ -150,12 +173,11 @@ def build_core_graph_spec(
             "jointDofTypes", "stageMetersPerUnit",
         )
     )
-    values = []
     topics = {"joint_states": cfg.joint_states_topic}
     if cfg.publish_clock:
         topics["clock"] = cfg.clock_topic
         connections.extend([
-            (exec_source, "clock.inputs:execIn"),
+            (publish_exec_source, "clock.inputs:execIn"),
             ("sim_time.outputs:simulationTime", "clock.inputs:timeStamp"),
         ])
     if command_joints:
@@ -220,10 +242,8 @@ def apply_graph(spec: GraphSpec, og, *, make_target=None):
     )
 
 
-def velocity_limits(stage, articulation_root_path) -> dict[str, float]:
-    """Read finite authored limits in radians or stage linear units per second."""
-
-    from pxr import Sdf, Usd, UsdPhysics
+def _resolve_articulation_root(stage, articulation_root_path):
+    from pxr import Sdf
 
     path = (
         Sdf.Path(articulation_root_path)
@@ -235,7 +255,30 @@ def velocity_limits(stage, articulation_root_path) -> dict[str, float]:
     root = stage.GetPrimAtPath(path)
     if not root:
         raise ValueError(f"Invalid articulation root prim: {articulation_root_path!r}")
+    return root
 
+
+def stage_unit_scales(stage, articulation_root_path) -> dict[str, float]:
+    """Read SI-to-stage position and velocity scales for prismatic joints."""
+
+    from pxr import Usd, UsdGeom, UsdPhysics
+
+    root = _resolve_articulation_root(stage, articulation_root_path)
+    scale = 1.0 / UsdGeom.GetStageMetersPerUnit(stage)
+    return {
+        prim.GetName(): scale
+        for prim in Usd.PrimRange(root)
+        if prim.IsA(UsdPhysics.PrismaticJoint)
+    }
+
+
+def velocity_limits(stage, articulation_root_path) -> dict[str, float]:
+    """Convert finite authored limits from deg/s or stage units/s to SI."""
+
+    from pxr import Usd, UsdGeom, UsdPhysics
+
+    root = _resolve_articulation_root(stage, articulation_root_path)
+    meters_per_unit = UsdGeom.GetStageMetersPerUnit(stage)
     limits = {}
     for prim in Usd.PrimRange(root):
         revolute = prim.IsA(UsdPhysics.RevoluteJoint)
@@ -248,7 +291,7 @@ def velocity_limits(stage, articulation_root_path) -> dict[str, float]:
 
         value = attr.Get()
         if value is not None and math.isfinite(value) and value >= 0:
-            limits[prim.GetName()] = math.radians(value) if revolute else float(value)
+            limits[prim.GetName()] = math.radians(value) if revolute else value * meters_per_unit
     return limits
 
 
@@ -272,8 +315,9 @@ def build_command(
     modes: Mapping[str, JointMode],
     command_joints: Sequence[str],
     velocity_limits: Mapping[str, float],
+    unit_scales: Mapping[str, float] | None = None,
 ) -> CommandResult:
-    """Route each joint's matching field and clamp velocity to the asset limit."""
+    """Route commands, clamp velocities in SI, then scale position and velocity targets."""
 
     for field, samples in (("positions", positions), ("velocities", velocities), ("efforts", efforts)):
         if len(samples) not in (0, len(names)):
@@ -307,6 +351,8 @@ def build_command(
             if limit is not None and abs(value) > limit:
                 clamped.append((name, value, limit))
                 value = math.copysign(limit, value)
+        if unit_scales is not None and mode in (JointMode.POSITION, JointMode.VELOCITY):
+            value *= unit_scales.get(name, 1.0)
         targets[joint_indices[name]] = value
 
     return CommandResult(
@@ -318,12 +364,16 @@ def build_command(
 class CommandRelay:
     """Move subscriber data into the controller on physics steps."""
 
-    def __init__(self, og, graph_path, command_joints, modes, velocity_limits, logger=None):
+    def __init__(
+        self, og, graph_path, command_joints, modes, velocity_limits, logger=None, *,
+        unit_scales=None,
+    ):
         self._controller = og.Controller
         self._graph_path = graph_path
         self._command_joints = command_joints
         self._modes = modes
         self._velocity_limits = velocity_limits
+        self._unit_scales = unit_scales
         self._logger = _LOGGER if logger is None else logger
         self._last_warned_velocity: dict[str, float] = {}
         self._warned_ignored: set[str] = set()
@@ -346,6 +396,7 @@ class CommandRelay:
             result = build_command(
                 names, *samples, modes=self._modes, command_joints=self._command_joints,
                 velocity_limits=self._velocity_limits,
+                unit_scales=self._unit_scales,
             )
         except ValueError as exc:
             self._logger.warning("Invalid joint command: %s", exc)
@@ -372,7 +423,13 @@ class CommandRelay:
 
 @dataclass
 class CoreIo:
-    """Keep the graph description and command subscription alive."""
+    """Hold the graph, relay, and callback registration result.
+
+    SimulationManager.register_callback holds the bound method's instance
+    through a weak reference. The CoreIo retained by attach keeps the relay
+    alive. subscription is the integer callback ID from SimulationManager
+    or the return value from the injected subscribe_step.
+    """
 
     spec: GraphSpec
     relay: CommandRelay | None
@@ -382,13 +439,20 @@ class CoreIo:
 def setup_core_io(
     stage, robot_prim, config, *, og=None, subscribe_step=None, make_target=None, logger=None
 ) -> CoreIo:
-    """Read the USD articulation, install the graph, and register its relay."""
+    """Read the USD articulation, install the graph, and register its relay.
+
+    The default PHYSICS_PRE_STEP registration uses omni.physics.core's
+    subscribe_physics_on_step_events, which PhysX and Newton both implement.
+    It fires only after SimulationManager creates its simulation view when
+    play starts.
+    """
 
     from isaac_ros_io.drive_mode import joint_modes
 
     cfg = parse_core_config(config)
     modes = joint_modes(stage, robot_prim)
     limits = velocity_limits(stage, robot_prim)
+    scales = stage_unit_scales(stage, robot_prim)
     spec = build_core_graph_spec(robot_prim, modes, cfg)
     if og is None:
         import omni.graph.core as og
@@ -397,11 +461,17 @@ def setup_core_io(
     logger = _LOGGER if logger is None else logger
     relay = subscription = None
     if spec.command_joints:
-        relay = CommandRelay(og, spec.graph_path, spec.command_joints, modes, limits, logger=logger)
+        relay = CommandRelay(
+            og, spec.graph_path, spec.command_joints, modes, limits, logger=logger,
+            unit_scales=scales,
+        )
         if subscribe_step is None:
-            import omni.physx
+            from isaacsim.core.simulation_manager import SimulationEvent, SimulationManager
 
-            subscribe_step = omni.physx.get_physx_interface().subscribe_physics_step_events
+            def subscribe_step(callback):
+                return SimulationManager.register_callback(
+                    callback, event=SimulationEvent.PHYSICS_PRE_STEP
+                )
         subscription = subscribe_step(relay.step)
 
     logger.info(

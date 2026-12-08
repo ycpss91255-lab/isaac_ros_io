@@ -26,6 +26,8 @@ isaac repo 本身不碰 ROS，在 play 前呼叫本插件。
 `nvcr.io/nvidia/isaac-sim:6.2.0.1` 為基礎。執行 `just docker build` 建置映像，
 或執行 `just docker build test` 建置並執行冒煙測試。
 
+需要 GPU 的整合測試執行方式見 [doc/integration/RUNNER.md](doc/integration/RUNNER.md)（僅 zh-TW）。
+
 ## 來源
 
 從

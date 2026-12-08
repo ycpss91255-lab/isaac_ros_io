@@ -27,6 +27,8 @@ NVIDIA Isaac ROS（`isaac_ros_*`）とは別物。
 `nvcr.io/nvidia/isaac-sim:6.2.0.1` をベースにビルドする。ビルドには
 `just docker build`、ビルドとスモークテストの実行には `just docker build test` を使う。
 
+GPU が必要な統合テストの実行方法は [doc/integration/RUNNER.md](doc/integration/RUNNER.md)（繁体字中国語）を参照してください。
+
 ## 出典
 
 [ycpss91255-lab/isaac @ c068e3a](https://github.com/ycpss91255-lab/isaac/tree/c068e3a)

@@ -14,6 +14,7 @@
 ### Changed
 - Consolidated CI into `main.yaml` with a single required `ci-rollup` check and a `merge_group` trigger. Enabled `free_disk_space` and `disable_cache` for the Isaac Sim build (#22).
 - Exposed Isaac Sim's bundled OpenUSD (`omni.usd.libs`) to pytest in `devel-test` so the drive-mode USD tests run instead of being skipped (#24).
+- Added `core_io.publish_every_n_steps` decimation via `IsaacSimulationGate` for `/clock` and `/joint_states`, registered the relay through `SimulationManager` with `PHYSICS_PRE_STEP` for both PhysX and Newton, and converted prismatic velocity limits to m/s using the stage's `metersPerUnit` (#25).
 
 ### Removed
 - Removed the standalone `ci.yaml` workflow (#22).

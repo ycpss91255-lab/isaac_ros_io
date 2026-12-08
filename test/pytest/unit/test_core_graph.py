@@ -2,9 +2,10 @@
 
 import logging
 import math
+import sys
 from dataclasses import FrozenInstanceError, asdict
 from importlib.util import find_spec
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType
 
 import pytest
 
@@ -20,6 +21,7 @@ MODES = {WHEELS[1]: JointMode.VELOCITY, "caster": JointMode.PASSIVE, WHEELS[0]: 
 NODE_TYPES = {
     "physics_step": "isaacsim.core.nodes.OnPhysicsStep",
     "playback_tick": "omni.graph.action.OnPlaybackTick",
+    "gate": "isaacsim.core.nodes.IsaacSimulationGate",
     "context": "isaacsim.ros2.bridge.ROS2Context",
     "sim_time": "isaacsim.core.nodes.IsaacReadSimulationTime",
     "clock": "isaacsim.ros2.bridge.ROS2PublishClock",
@@ -35,6 +37,7 @@ DEFAULTS = {
     "trigger": "physics_step",
     "queue_size": 1,
     "publish_clock": True,
+    "publish_every_n_steps": 1,
     "graph_path": GRAPH,
 }
 TRIGGERS = [
@@ -58,6 +61,7 @@ def test_parse_overrides():
         "trigger": "playback_tick",
         "queue_size": 7,
         "publish_clock": False,
+        "publish_every_n_steps": 4,
         "graph_path": "/Custom/Graph",
     }
     assert asdict(core_graph.parse_core_config({"core_io": MappingProxyType(overrides)})) == overrides
@@ -79,6 +83,11 @@ def test_parse_rejects_invalid_topics(field, value):
         ("queue_size", True),
         ("queue_size", 1.5),
         ("publish_clock", "yes"),
+        ("publish_every_n_steps", 0),
+        ("publish_every_n_steps", -1),
+        ("publish_every_n_steps", True),
+        ("publish_every_n_steps", 2.0),
+        ("publish_every_n_steps", "2"),
         ("graph_path", "rel"),
         ("graph_path", "/"),
         ("graph_path", "/a/"),
@@ -86,7 +95,7 @@ def test_parse_rejects_invalid_topics(field, value):
     ],
 )
 def test_parse_rejects_invalid_options(field, value):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=field):
         core_graph.parse_core_config({"core_io": {field: value}})
 
 
@@ -117,7 +126,7 @@ def assert_wheel_graph(spec, trigger, exec_source, pipeline_stage):
     assert spec.pipeline_stage == pipeline_stage
     expected_nodes = {
         **{name: node_type for name, node_type in NODE_TYPES.items()
-           if name not in {"physics_step", "playback_tick"}},
+           if name not in {"physics_step", "playback_tick", "gate"}},
         "tick": NODE_TYPES[trigger],
     }
     assert dict(spec.nodes) == expected_nodes
@@ -159,7 +168,37 @@ def assert_wheel_graph(spec, trigger, exec_source, pipeline_stage):
 def test_build_wheel_graph(trigger, exec_source, pipeline_stage):
     spec = core_graph.build_core_graph_spec(ROBOT, MODES, core_graph.CoreIoConfig(trigger=trigger))
 
+    assert "gate" not in dict(spec.nodes)
     assert_wheel_graph(spec, trigger, exec_source, pipeline_stage)
+
+
+@pytest.mark.parametrize(("trigger", "exec_source", "pipeline_stage"), TRIGGERS)
+@pytest.mark.parametrize("publish_clock", [True, False])
+def test_build_gates_publishers_by_step_count(trigger, exec_source, pipeline_stage, publish_clock):
+    cfg = core_graph.CoreIoConfig(
+        trigger=trigger, publish_clock=publish_clock, publish_every_n_steps=3,
+    )
+    spec = core_graph.build_core_graph_spec(ROBOT, MODES, cfg)
+    nodes = dict(spec.nodes)
+    connections = set(spec.connections)
+    gate_output = "gate.outputs:execOut"
+
+    assert spec.pipeline_stage == pipeline_stage
+    assert nodes["gate"] == NODE_TYPES["gate"]
+    assert dict(spec.values)["gate.inputs:step"] == 3
+    assert (exec_source, "gate.inputs:execIn") in connections
+    assert (gate_output, "read_joints.inputs:execIn") in connections
+    assert (exec_source, "read_joints.inputs:execIn") not in connections
+    assert ("read_joints.outputs:execOut", "joint_states.inputs:execIn") in connections
+    assert (exec_source, "clock.inputs:execIn") not in connections
+    if publish_clock:
+        assert (gate_output, "clock.inputs:execIn") in connections
+    else:
+        assert "clock" not in nodes
+        assert (gate_output, "clock.inputs:execIn") not in connections
+    for node in ("joint_command", "articulation"):
+        assert (exec_source, f"{node}.inputs:execIn") in connections
+        assert (gate_output, f"{node}.inputs:execIn") not in connections
 
 
 def test_build_mixed_graph_sorts_command_joints():
@@ -573,9 +612,10 @@ def robot_stage():
 
 
 def test_velocity_limits_reads_finite_authored_limits_under_root(robot_stage):
-    from pxr import Sdf
+    from pxr import Sdf, UsdGeom
 
     stage, physics = robot_stage
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
     for joint_type, path, value in [
         (physics.RevoluteJoint, f"{ROBOT}/{WHEELS[0]}", 719.635),
         (physics.RevoluteJoint, f"{ROBOT}/no_attribute", None),
@@ -599,6 +639,23 @@ def test_velocity_limits_reads_finite_authored_limits_under_root(robot_stage):
     )
 
 
+def test_velocity_limits_converts_prismatic_limits_to_meters(robot_stage):
+    from pxr import Sdf, UsdGeom
+
+    stage, physics = robot_stage
+    UsdGeom.SetStageMetersPerUnit(stage, 0.01)
+    for joint_type, name, limit in [
+        (physics.PrismaticJoint, "slider", 100.0),
+        (physics.RevoluteJoint, WHEELS[0], 719.635),
+    ]:
+        prim = joint_type.Define(stage, f"{ROBOT}/{name}").GetPrim()
+        prim.CreateAttribute("physxJoint:maxJointVelocity", Sdf.ValueTypeNames.Float).Set(limit)
+
+    assert core_graph.velocity_limits(stage, ROBOT) == pytest.approx(
+        {"slider": 1.0, WHEELS[0]: WHEEL_LIMIT}
+    )
+
+
 def test_velocity_limits_rejects_invalid_root(robot_stage):
     stage, _ = robot_stage
 
@@ -606,7 +663,8 @@ def test_velocity_limits_rejects_invalid_root(robot_stage):
         core_graph.velocity_limits(stage, "/World/missing")
 
 
-def test_setup_core_io_applies_graph_and_retains_subscription(robot_stage, caplog):
+@pytest.fixture
+def wheel_stage(robot_stage):
     from pxr import Sdf
 
     stage, physics = robot_stage
@@ -618,6 +676,10 @@ def test_setup_core_io_applies_graph_and_retains_subscription(robot_stage, caplo
     physics.RevoluteJoint.Define(stage, f"{ROBOT}/caster")
     left = stage.GetPrimAtPath(f"{ROBOT}/{WHEELS[0]}")
     left.CreateAttribute("physxJoint:maxJointVelocity", Sdf.ValueTypeNames.Float).Set(719.635)
+    return stage
+
+
+def test_setup_core_io_applies_graph_and_retains_subscription(wheel_stage, caplog):
     og = FakeOg()
     callbacks = []
     handle = object()
@@ -628,7 +690,7 @@ def test_setup_core_io_applies_graph_and_retains_subscription(robot_stage, caplo
 
     with caplog.at_level(logging.INFO, logger=LOGGER):
         core = core_graph.setup_core_io(
-            stage, ROBOT, {}, og=og, subscribe_step=subscribe_step,
+            wheel_stage, ROBOT, {}, og=og, subscribe_step=subscribe_step,
             make_target=lambda path: ["T:" + path],
         )
 
@@ -649,6 +711,49 @@ def test_setup_core_io_applies_graph_and_retains_subscription(robot_stage, caplo
     info = " ".join(record.getMessage() for record in caplog.records if record.levelno == logging.INFO)
     for value in (GRAPH, "clock", "joint_states", "joint_command", "2"):
         assert value in info
+
+
+def test_setup_core_io_registers_pre_step_callback_by_default(wheel_stage, monkeypatch):
+    calls = []
+    pre_step = object()
+
+    class SimulationEvent:
+        PHYSICS_PRE_STEP = pre_step
+
+    class SimulationManager:
+        @staticmethod
+        def register_callback(callback, *, event, **kwargs):
+            calls.append((callback, event))
+            return 7
+
+    def get_physx_interface():
+        pytest.fail("Default relay subscription used omni.physx")
+
+    isaacsim = ModuleType("isaacsim")
+    isaacsim.core = ModuleType("isaacsim.core")
+    simulation_manager = ModuleType("isaacsim.core.simulation_manager")
+    isaacsim.core.simulation_manager = simulation_manager
+    simulation_manager.SimulationEvent = SimulationEvent
+    simulation_manager.SimulationManager = SimulationManager
+    omni = ModuleType("omni")
+    omni.physx = ModuleType("omni.physx")
+    omni.physx.get_physx_interface = get_physx_interface
+    for module in (isaacsim, isaacsim.core, simulation_manager, omni, omni.physx):
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    og = FakeOg()
+    core = core_graph.setup_core_io(
+        wheel_stage, ROBOT, {}, og=og, make_target=lambda path: ["T:" + path],
+    )
+
+    assert calls == [(core.relay.step, pre_step)]
+    assert core.subscription == 7
+
+    set_subscriber_outputs(og, WHEELS, velocities=[20.0, 2.0])
+    callback, _ = calls[0]
+    callback(1 / 60, object())
+    values = og.Controller.attributes[f"{GRAPH}/articulation.inputs:velocityCommand"]
+    assert values == pytest.approx([WHEEL_LIMIT, 2.0])
 
 
 def test_setup_core_io_skips_subscription_for_all_passive_joints(robot_stage):

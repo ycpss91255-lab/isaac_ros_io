@@ -118,7 +118,7 @@ import isaac_ros_io
 import isaac_ros_io.core_graph
 import isaac_ros_io.drive_mode
 
-forbidden = {"omni", "pxr", "rclpy", "isaac_devkit", "usdrt"}
+forbidden = {"omni", "pxr", "rclpy", "isaac_devkit", "isaacsim", "usdrt"}
 loaded = {module for module in sys.modules if module.split(".")[0] in forbidden}
 assert not loaded, f"Unexpected modules loaded: {sorted(loaded)}"
 """

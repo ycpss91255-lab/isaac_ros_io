@@ -11,8 +11,8 @@ on every playback tick.
 Every publisher uses RELIABLE QoS by default, which matches both reliable
 and best-effort subscribers. Topics follow
 `/<namespace>/<sensor>/{image_raw,camera_info,scan,points,data}`, and each
-`frame_id` is the sensor prim name. Issue #25 owns integration with
-`attach()`, which does not call this module.
+`frame_id` is the sensor prim name. `attach()` calls this module through
+`isaac_ros_io.sensor_io` after setting up the core I/O graph (#28).
 
 Node type IDs were checked against Isaac Sim 6.2.0.1. The caller injects og.
 """

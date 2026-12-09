@@ -12,6 +12,7 @@
 - Added `isaac_ros_io.core_graph`. The `attach` entry point now builds the `/clock`, `/joint_states` and `/joint_command` OmniGraph from USD drive modes, with `core_io` config overrides (#25).
 - Added `isaac_ros_io.sensors` to discover Camera / RTX LiDAR / IMU prims under the robot prim and build ROS 2 publish specs and OmniGraph publishers (`Image` + `CameraInfo` with RELIABLE QoS, `LaserScan` / `PointCloud2`, `Imu`), with the IMU graph leaving the deprecated `readGravity` input at its default (#26).
 - Added Fast DDS profiles `config/fastdds.xml` (UDPv4 only) and `config/fastdds_tcp_server.xml` / `config/fastdds_tcp_client.xml` (TCPv4) with pytest checks of their transport settings (#27).
+- The `attach` entry point now sets up sensor publishers from `isaac_ros_io.sensors` after the core I/O graph. The `sensors` config can disable publishers or override the namespace, topics, graph root, and default camera width. Unknown config keys are rejected, and a robot without sensors is only logged (#28).
 
 ### Changed
 - Consolidated CI into `main.yaml` with a single required `ci-rollup` check and a `merge_group` trigger. Enabled `free_disk_space` and `disable_cache` for the Isaac Sim build (#22).
@@ -20,6 +21,7 @@
 - Wired `/joint_command` directly from Isaac Sim's built-in `ROS2SubscribeJointState` to `IsaacArticulationController`. At attach, warn about prismatic joints on non-metre stages, authored `maxJointVelocity` limits ignored by Newton, and passive joints (#31).
 
 ### Fixed
+- Sensor topic overrides and default sensor topics are now rejected when they collide with configured core I/O topics (`/clock`, `/joint_states`, and `/joint_command` by default) (#28).
 - Core I/O now enables the Newton tensor backend when needed so joint state reads and joint commands work under Newton (#25).
 - Core I/O now targets the USD articulation root for joint state reads and commands while discovering joints throughout the robot prim subtree (#25).
 - `/joint_states` publishes prismatic positions and velocities in SI via `stageMetersPerUnit` (#25).

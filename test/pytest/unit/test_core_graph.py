@@ -133,6 +133,22 @@ def test_parse_rejects_duplicate_topics(field, topic):
         core_graph.parse_core_config({"core_io": {field: topic}})
 
 
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, ("/clock", "/joint_states", "/joint_command")),
+        ({"publish_clock": False}, ("/joint_states", "/joint_command")),
+        (
+            {"clock_topic": "/sim/clock", "joint_states_topic": "robot/joint_states"},
+            ("/sim/clock", "/robot/joint_states", "/joint_command"),
+        ),
+    ],
+    ids=["defaults", "clock_disabled", "mixed_names"],
+)
+def test_core_topics_returns_absolute_names_in_order(overrides, expected):
+    assert core_graph.core_topics(core_graph.CoreIoConfig(**overrides)) == expected
+
+
 def assert_wheel_graph(spec, trigger, exec_source, pipeline_stage, *, articulation_root=ROBOT):
     assert isinstance(spec, core_graph.GraphSpec)
     assert core_graph.NODE_TYPES == NODE_TYPES

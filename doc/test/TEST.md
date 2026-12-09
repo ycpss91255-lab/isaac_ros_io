@@ -48,5 +48,50 @@ the Python import path. pytest-cov reports missing lines for
 | `test_attach_signature` | Entry point takes three required positional-or-keyword arguments |
 | `test_attach_returns_none_and_logs_at_info` | Valid arguments produce an INFO log record and return `None` |
 | `test_attach_accepts_non_dict_mapping` | Config accepts a read-only mapping |
-| `test_attach_rejects_invalid_arguments` | Invalid arguments raise the expected exception and identify the offending argument or key |
-| `test_import_does_not_load_host_or_runtime_modules` | Importing the package leaves `omni`, `pxr`, `rclpy`, and `isaac_devkit` unloaded |
+| `test_attach_calls_setup_once_and_retains_core_io` | Calls setup once with the original arguments, retains its result, and returns `None` |
+| `test_attach_rejects_invalid_arguments` | Invalid arguments raise the expected exception and identify the offending argument or key before calling core I/O setup |
+| `test_import_does_not_load_host_or_runtime_modules` | Importing the package, `core_graph`, and `drive_mode` leaves `omni`, `pxr`, `rclpy`, `isaac_devkit`, `isaacsim`, and `usdrt` unloaded |
+
+### test/pytest/unit/test_core_graph.py
+
+| Test | Description |
+|------|-------------|
+| `test_parse_defaults` | Missing or null core I/O settings use defaults, including `publish_every_n_steps=1`, and unrelated keys are ignored |
+| `test_parse_overrides` | A read-only mapping can override all core I/O settings, including `publish_every_n_steps` |
+| `test_parse_rejects_invalid_topics` | Invalid ROS 2 topic names identify the offending setting |
+| `test_parse_rejects_invalid_options` | Rejects invalid triggers, queue sizes, clock flags, publish step counts, and graph paths with an error naming the invalid key |
+| `test_parse_rejects_rate` | Rejects a rate override and names the key |
+| `test_parse_rejects_non_mapping` | Rejects core I/O settings supplied as a non-mapping |
+| `test_parse_rejects_duplicate_topics` | Requires three distinct topics |
+| `test_build_wheel_graph` | Checks both triggers, the four direct command connections, the robot path, and default publishing without a gate |
+| `test_build_targets_explicit_articulation_root` | Targets the joint reader and articulation controller at the supplied root |
+| `test_build_gates_publishers_by_step_count` | Checks both triggers with and without the clock. The gate decimates publishing while both command nodes run directly from the trigger |
+| `test_build_mixed_graph_sorts_command_joints` | Sorts driven joints in the graph spec and leaves the controller's joint names connected to the subscriber |
+| `test_build_omits_disabled_nodes` | Omits clock or command nodes and their wiring when disabled or unnecessary |
+| `test_build_uses_configured_topics_queue_and_path` | Applies configured topics, queue sizes, and graph path to the spec |
+| `test_build_rejects_invalid_robot_prim` | Rejects invalid robot prim paths |
+| `test_build_rejects_invalid_articulation_root` | Rejects invalid articulation root paths and names the invalid argument |
+| `test_apply_graph_edits_once` | Applies each pipeline stage in one edit, converts the target, and returns the edit result |
+| `test_apply_graph_default_target_requires_usdrt` | Raises an import error before editing when the default target converter lacks `usdrt` |
+| `test_core_graph_data_classes_are_frozen` | Config and graph spec reject field reassignment |
+| `test_find_articulation_root_prefers_robot_prim` | Uses the robot prim when it and a descendant have ArticulationRootAPI |
+| `test_find_articulation_root_finds_nested_root` | Finds a nested root when joints are in a sibling Physics scope |
+| `test_find_articulation_root_descends_instance_proxies` | Returns the articulation root path under the robot instance |
+| `test_find_articulation_root_rejects_missing_robot_prim` | Reports the missing robot prim path |
+| `test_find_articulation_root_rejects_missing_api` | Raises an error when the robot subtree has no ArticulationRootAPI |
+| `test_find_articulation_root_lists_multiple_roots` | Reports both paths when the robot subtree has two candidate roots |
+| `test_velocity_limits_reads_finite_authored_limits_under_root` | Reads finite nonnegative authored limits for revolute and prismatic joints under the articulation root |
+| `test_velocity_limits_rejects_invalid_root` | Rejects a missing articulation root |
+| `test_joint_discovery_descends_instance_proxies` | Reads drive modes and the authored prismatic velocity limit from both the robot prim and the instance-proxy root |
+| `test_setup_core_io_rejects_invalid_config_before_accessing_graph` | Rejects invalid settings before using the graph API |
+| `test_startup_warnings_prismatic_stage_units` | Warns for prismatic joints on non-metre stages, lists only joints under the root in sorted order, and verifies USD stays unchanged |
+| `test_startup_warnings_newton_authored_velocity_limits` | Warns only on Newton with finite authored limits and lists affected joints in sorted order |
+| `test_resolve_physics_engine_warns_when_getter_fails` | Returns `None` and logs one warning with the exception text and Newton tensor backend hint |
+| `test_resolve_physics_engine_returns_engine_without_warning` | Returns `newton` without logging a warning when the getter succeeds |
+| `test_startup_warnings_handles_failing_engine_getter` | Logs the exception and Newton tensor backend hint when either engine getter fails and omits the Newton velocity warning for a wheel with an authored limit in the sibling Physics scope |
+| `test_startup_warnings_passive_joints` | Lists passive joints in sorted order and explains they do not respond to command messages |
+| `test_startup_warnings_order` | Returns the prismatic, Newton, and passive warnings for joints in the sibling Physics scope in that order |
+| `test_setup_core_io_checks_newton_tensors` | Enables Newton tensors before applying the graph when needed, skips an already enabled extension, PhysX, and an unknown engine, and raises an error if enabling fails |
+| `test_setup_core_io_applies_graph_and_logs_warnings` | Resolves Newton once with either engine getter, checks the Newton tensors extension, installs the graph with the nested articulation root, logs its path, logs and returns warnings for sibling Physics joints, and registers no callback |
+| `test_setup_core_io_targets_instanced_articulation` | Targets the instance-proxy root for reading and control, discovers the driven joints, connects ROS joint commands, and warns about prismatic stage units |
+| `test_setup_core_io_warns_for_prismatic_joint_in_sibling_scope` | Reports a prismatic joint in the sibling Physics scope during setup on a non-metre stage |

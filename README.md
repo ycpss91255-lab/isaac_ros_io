@@ -10,7 +10,8 @@ Not to be confused with NVIDIA Isaac ROS (`isaac_ros_*`).
 
 ## Current Status
 
-Pre-release. The code under `seed/` is still the seed extracted from isaac
+Pre-release. The development image and smoke tests are available. The code
+under `seed/` is still the seed extracted from isaac
 and is not runnable on its own. Targets and verification items:
 [#3](https://github.com/ycpss91255-lab/isaac_ros_io/issues/3); plugin interface:
 [#6](https://github.com/ycpss91255-lab/isaac_ros_io/issues/6).
@@ -20,6 +21,12 @@ and is not runnable on its own. Targets and verification items:
 - Isaac Sim 6.x
 - ROS 2 Humble
 - `isaacsim.ros2.bridge` extension
+
+## Development
+
+The development image uses NVIDIA's official `nvcr.io/nvidia/isaac-sim:6.2.0.1`
+image through the `ycpss91255-lab/base` template. Run `just docker build` to
+build the image, or `just docker build test` to build and run the smoke tests.
 
 ## Origin
 

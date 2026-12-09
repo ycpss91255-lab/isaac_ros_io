@@ -9,7 +9,8 @@ isaac repo 本身不碰 ROS，在 play 前呼叫本插件。
 
 ## 目前狀態
 
-尚未發佈。`seed/` 下仍是從 isaac 抽出的種子程式碼，無法獨立執行。目標與驗證
+尚未發佈。開發映像與冒煙測試已可使用。`seed/` 下仍是從 isaac 抽出的種子程式碼，
+無法獨立執行。目標與驗證
 項目見 [#3](https://github.com/ycpss91255-lab/isaac_ros_io/issues/3)；插件介面見
 [#6](https://github.com/ycpss91255-lab/isaac_ros_io/issues/6)。
 
@@ -18,6 +19,12 @@ isaac repo 本身不碰 ROS，在 play 前呼叫本插件。
 - Isaac Sim 6.x
 - ROS 2 Humble
 - `isaacsim.ros2.bridge` extension
+
+## 開發
+
+開發映像透過 `ycpss91255-lab/base` 範本，以 NVIDIA 官方映像
+`nvcr.io/nvidia/isaac-sim:6.2.0.1` 為基礎。執行 `just docker build` 建置映像，
+或執行 `just docker build test` 建置並執行冒煙測試。
 
 ## 來源
 

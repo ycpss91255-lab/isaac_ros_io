@@ -130,3 +130,15 @@ the Python import path. pytest-cov reports missing lines for
 | `test_discover_sensors_rejects_nonpositive_aperture` | Zero and negative horizontal apertures and negative vertical apertures raise an error |
 | `test_discover_sensors_rejects_invalid_default_width` | Nonpositive widths, booleans, and floats raise an error |
 | `test_setup_sensor_publishers` | The setup workflow forwards discovery, namespace, graph root, and QoS options |
+
+### test/pytest/unit/test_fastdds_profiles.py
+
+| Test | Description |
+|------|-------------|
+| `test_profile_exists_and_parses` | Each profile exists and parses with the Fast DDS XML namespace |
+| `test_default_participant_uses_declared_transports` | Each default participant disables built-in transports and uses declared transport IDs |
+| `test_declared_transport_types` | The UDP profile declares one UDPv4 transport and the TCP profiles declare TCPv4 transports |
+| `test_udp_profile_has_no_tcp_fields` | The UDP profile has neither listening ports nor an initial peer list |
+| `test_tcp_server_listening_port` | The TCP server profile declares a valid listening port |
+| `test_tcp_client_initial_peer` | The TCP client profile specifies an initial peer with a valid IPv4 address and physical port |
+| `test_tcp_client_connects_to_server_listening_port` | The TCP client's physical port matches the server's listening port |

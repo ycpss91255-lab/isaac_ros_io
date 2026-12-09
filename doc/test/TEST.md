@@ -61,10 +61,10 @@ the Python import path. pytest-cov reports missing lines for
 
 | Test | Description |
 |------|-------------|
-| `test_parse_defaults` | Missing or null core I/O settings use defaults and unrelated keys are ignored |
-| `test_parse_overrides` | A read-only mapping can override all core I/O settings |
+| `test_parse_defaults` | Missing or null core I/O settings use defaults, including `publish_every_n_steps=1`, and unrelated keys are ignored |
+| `test_parse_overrides` | A read-only mapping can override all core I/O settings, including `publish_every_n_steps` |
 | `test_parse_rejects_invalid_topics` | Invalid ROS 2 topic names identify the offending setting |
-| `test_parse_rejects_invalid_options` | Rejects invalid triggers, queue sizes, clock flags, and graph paths |
+| `test_parse_rejects_invalid_options` | Rejects invalid triggers, queue sizes, clock flags, publish step counts, and graph paths with an error naming the invalid key |
 | `test_parse_rejects_rate` | Rejects a rate override and names the key |
 | `test_parse_rejects_non_mapping` | Rejects core I/O settings supplied as a non-mapping |
 | `test_parse_rejects_duplicate_topics` | Requires three distinct topics |
@@ -160,3 +160,15 @@ the Python import path. pytest-cov reports missing lines for
 | `test_setup_sensor_io_logs_empty_discovery_without_applying` | Empty discovery logs the robot prim at INFO and skips graph creation even with topic overrides |
 | `test_setup_sensor_io_applies_overrides_and_uses_supplied_logger` | Setup forwards discovery and graph options, applies overridden specs, and logs the publisher count and topics through the supplied logger |
 | `test_import_does_not_load_simulator_dependencies` | Importing `sensor_io` leaves simulator and ROS dependencies unloaded |
+
+### test/pytest/unit/test_fastdds_profiles.py
+
+| Test | Description |
+|------|-------------|
+| `test_profile_exists_and_parses` | Each profile exists and parses with the Fast DDS XML namespace |
+| `test_default_participant_uses_declared_transports` | Each default participant disables built-in transports and uses declared transport IDs |
+| `test_declared_transport_types` | The UDP profile declares one UDPv4 transport and the TCP profiles declare TCPv4 transports |
+| `test_udp_profile_has_no_tcp_fields` | The UDP profile has neither listening ports nor an initial peer list |
+| `test_tcp_server_listening_port` | The TCP server profile declares a valid listening port |
+| `test_tcp_client_initial_peer` | The TCP client profile specifies an initial peer with a valid IPv4 address and physical port |
+| `test_tcp_client_connects_to_server_listening_port` | The TCP client's physical port matches the server's listening port |

@@ -93,8 +93,9 @@ jobs:
               ast.parse(open(p, encoding="utf-8").read(), p)
           print(f"ok: {len(sys.argv) - 1} files")'
       - name: XML 格式檢查
-        # seed/ 是從 isaac 原樣複製的參考檔，暫不檢查：seed/config/fastdds.xml
-        # 的註解含 `--`（XML 不允許），搬進套件時一併修正。
+        # seed/ 保留從 isaac 原樣複製的參考檔，仍排除於檢查範圍。
+        # 檢查 config/ 下的 Fast DDS 設定檔，原註解中的 `--` 已在移至
+        # config/fastdds.xml 時修正（#27）。
         run: |
           set -eu
           find . -name '*.xml' -not -path './.git/*' -not -path './seed/*' -print0 \

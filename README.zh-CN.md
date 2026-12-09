@@ -21,9 +21,8 @@ isaac 宿主会在开始播放前调用此插件。
 - **ROS 由插件负责。** isaac 本身不包含 ROS 代码或配置。
   ROS 话题、QoS、DDS 配置文件和 ROS 环境配置均由本仓库管理。
   集成接口仅包括 `ISAAC_IO_PLUGIN`（`attach(stage, robot_prim, config)`）
-  和 `plugin.toml`。目前唯一的 Fast DDS 配置文件是
-  `seed/config/fastdds.xml` 中的种子副本。DDS 配置文件的相关工作由
-  [#27](https://github.com/ycpss91255-lab/isaac_ros_io/issues/27) 跟踪。
+  和 `plugin.toml`。Fast DDS 配置文件位于 `config/`（见
+  [Fast DDS 配置文件](#fast-dds-配置文件)）。
   `plugin.toml` 尚无 `[env]` 表（见
   [isaac#433](https://github.com/ycpss91255-lab/isaac/issues/433) 和
   [isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)）。
@@ -122,6 +121,20 @@ isaac 和 base 端还有以下待办事项。
 开发镜像通过 `ycpss91255-lab/base` 模板使用 NVIDIA 官方的
 `nvcr.io/nvidia/isaac-sim:6.2.0.1` 镜像。运行 `just docker build`
 可构建镜像，运行 `just docker build test` 则会构建镜像并运行冒烟测试。
+
+## Fast DDS 配置文件
+
+- `config/fastdds.xml` — 同一主机（含跨容器）。仅使用 UDPv4，
+  并禁用内置传输（含 SHM）。
+- `config/fastdds_tcp_server.xml` — 跨网络的 Isaac 发布端，监听 TCP 端口 42100。
+- `config/fastdds_tcp_client.xml` — 远程订阅端，连接到服务器。
+  请根据实际网络修改特定环境的地址 `10.2.23.83:42100`。
+
+启动 Isaac Sim 和另一端的 ROS 2 节点之前，请在各进程的环境中执行
+`export FASTRTPS_DEFAULT_PROFILES_FILE=/absolute/path/to/config/<file>.xml`。
+Isaac Sim 在 Kit 启动前的环境配置（`FASTRTPS_DEFAULT_PROFILES_FILE`、
+`LD_LIBRARY_PATH`、`ROS_DISTRO` 等）仍待处理，见
+[ycpss91255-lab/isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)。
 
 ## 来源
 

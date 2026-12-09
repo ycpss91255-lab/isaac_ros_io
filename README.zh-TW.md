@@ -21,9 +21,8 @@ isaac 主程式會在開始播放前呼叫此外掛程式。
 - **ROS 由外掛程式負責。** isaac 本身不含 ROS 程式碼或設定。
   ROS 主題、QoS、DDS 設定檔與 ROS 環境設定均由本儲存庫管理。
   整合介面限於 `ISAAC_IO_PLUGIN`（`attach(stage, robot_prim, config)`）
-  與 `plugin.toml`。目前唯一的 Fast DDS 設定檔是
-  `seed/config/fastdds.xml` 中的種子副本。DDS 設定檔的相關工作由
-  [#27](https://github.com/ycpss91255-lab/isaac_ros_io/issues/27) 追蹤。
+  與 `plugin.toml`。Fast DDS 設定檔位於 `config/`（見
+  [Fast DDS 設定檔](#fast-dds-設定檔)）。
   `plugin.toml` 尚未包含 `[env]` 表格（見
   [isaac#433](https://github.com/ycpss91255-lab/isaac/issues/433) 與
   [isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)）。
@@ -122,6 +121,20 @@ isaac 與 base 端尚有以下待辦事項。
 開發映像透過 `ycpss91255-lab/base` 範本使用 NVIDIA 官方的
 `nvcr.io/nvidia/isaac-sim:6.2.0.1` 映像。執行 `just docker build`
 可建置映像，執行 `just docker build test` 則會建置映像並執行冒煙測試（smoke test）。
+
+## Fast DDS 設定檔
+
+- `config/fastdds.xml` — 同一主機（含跨容器）。僅使用 UDPv4，
+  並停用內建傳輸（含 SHM）。
+- `config/fastdds_tcp_server.xml` — 跨網路的 Isaac 發佈端，監聽 TCP 連接埠 42100。
+- `config/fastdds_tcp_client.xml` — 遠端訂閱端，連線至伺服器。
+  請依實際網路修改特定環境的位址 `10.2.23.83:42100`。
+
+啟動 Isaac Sim 與另一端的 ROS 2 節點之前，請在各程序的環境中執行
+`export FASTRTPS_DEFAULT_PROFILES_FILE=/absolute/path/to/config/<file>.xml`。
+Isaac Sim 在 Kit 啟動前的環境設定（`FASTRTPS_DEFAULT_PROFILES_FILE`、
+`LD_LIBRARY_PATH`、`ROS_DISTRO` 等）仍待處理，見
+[ycpss91255-lab/isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)。
 
 ## 來源
 

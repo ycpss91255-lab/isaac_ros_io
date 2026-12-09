@@ -24,9 +24,8 @@ Not to be confused with NVIDIA Isaac ROS (`isaac_ros_*`).
   configuration. Topics and QoS live in this repository, which also owns the
   DDS profile and ROS environment configuration. The integration contract is
   limited to `ISAAC_IO_PLUGIN` (`attach(stage, robot_prim, config)`) and
-  `plugin.toml`. The only Fast DDS profile here is the seed copy at
-  `seed/config/fastdds.xml`. DDS profile work is tracked in
-  [#27](https://github.com/ycpss91255-lab/isaac_ros_io/issues/27).
+  `plugin.toml`. The Fast DDS profiles are in `config/` (see
+  [Fast DDS profiles](#fast-dds-profiles)).
   `plugin.toml` does not yet have an `[env]` table (see
   [isaac#433](https://github.com/ycpss91255-lab/isaac/issues/433) and
   [isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)).
@@ -135,6 +134,20 @@ for targets and verification items and
 The development image uses NVIDIA's official `nvcr.io/nvidia/isaac-sim:6.2.0.1`
 image through the `ycpss91255-lab/base` template. Run `just docker build` to
 build the image, or `just docker build test` to build and run the smoke tests.
+
+## Fast DDS profiles
+
+- `config/fastdds.xml` — Same host, including across containers. Uses UDPv4
+  only with built-in transports (including SHM) disabled.
+- `config/fastdds_tcp_server.xml` — Isaac publisher across networks. Listens on TCP port 42100.
+- `config/fastdds_tcp_client.xml` — Remote subscriber. Connects to the server.
+  Replace the site-specific address `10.2.23.83:42100` for your network.
+
+Set `export FASTRTPS_DEFAULT_PROFILES_FILE=/absolute/path/to/config/<file>.xml`
+in each process's environment before starting Isaac Sim and the ROS 2 nodes on the other side.
+Isaac Sim's pre-Kit environment setup (`FASTRTPS_DEFAULT_PROFILES_FILE`,
+`LD_LIBRARY_PATH`, `ROS_DISTRO`, etc.) is pending
+[ycpss91255-lab/isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671).
 
 ## Origin
 

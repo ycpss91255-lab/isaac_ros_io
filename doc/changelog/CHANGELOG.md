@@ -5,16 +5,18 @@
 ### Added
 - Adopted the `ycpss91255-lab/base` v0.43.0-rc9 subtree and generated project scaffolding (#22).
 - Based the Dockerfile on NVIDIA's official `nvcr.io/nvidia/isaac-sim:6.2.0.1` image with `devel` and `devel-test` stages and no runtime stage (#22).
-- Added `pytest` and `pytest-cov` for use through `/isaac-sim/python.sh` in `devel-test` (#22).
+- Installed `pytest` and `pytest-cov` under `/isaac-sim/python.sh` in `devel-test` (#22). Running pytest with the `--cov-fail-under=80` gate is deferred to the package skeleton (#23).
 - Added three Bats smoke tests, bringing the total to five (#22).
 - Added the `isaac_ros_io` package with a minimal `attach(stage, robot_prim, config)` entry point, a root `plugin.toml`, and pytest unit tests with an 80% coverage gate in `devel-test` (#23).
 - Added `isaac_ros_io.drive_mode` to classify joint control modes (position/velocity/effort/passive) from USD `DriveAPI` gains (#24).
 - Added `isaac_ros_io.core_graph`. The `attach` entry point now builds the `/clock`, `/joint_states` and `/joint_command` OmniGraph from USD drive modes, with `core_io` config overrides (#25).
 - Added `isaac_ros_io.sensors` to discover Camera / RTX LiDAR / IMU prims under the robot prim and build ROS 2 publish specs and OmniGraph publishers (`Image` + `CameraInfo` with RELIABLE QoS, `LaserScan` / `PointCloud2`, `Imu`), with the IMU graph leaving the deprecated `readGravity` input at its default (#26).
+- Added Fast DDS profiles `config/fastdds.xml` (UDPv4 only) and `config/fastdds_tcp_server.xml` / `config/fastdds_tcp_client.xml` (TCPv4) with pytest checks of their transport settings (#27).
 - The `attach` entry point now sets up sensor publishers from `isaac_ros_io.sensors` after the core I/O graph. The `sensors` config can disable publishers or override the namespace, topics, graph root, and default camera width. Unknown config keys are rejected, and a robot without sensors is only logged (#28).
 - Added camera and IMU publish rates via `sensors.rates`, keyed by sensor name or kind, with optional `sensors.render_hz` and `sensors.physics_hz` source overrides. Camera image and info helpers use `frameSkipCount`, deprecated in Isaac Sim 6.2, to reduce topic frequency without editing USD. The replacement `omni:sensor:tickRate` requires editing the sensor prim and allows writers to republish stale frames. IMU rates above the render frequency use a physics-step trigger in the ONDEMAND pipeline. Attach warns when source limits or integer tick intervals prevent meeting the requested rate within tolerance. RTX LiDAR keeps its own rate, and `scanRateBaseHz` is informational only (#32).
 
 ### Changed
+- README (all four languages) documents features, built-in `/joint_command` wiring with attach-time warnings, known upstream issues, and the intended isaac integration flow with pending items (#30).
 - Consolidated CI into `main.yaml` with a single required `ci-rollup` check and a `merge_group` trigger. Enabled `free_disk_space` and `disable_cache` for the Isaac Sim build (#22).
 - Exposed Isaac Sim's bundled OpenUSD (`omni.usd.libs`) to pytest in `devel-test` so the drive-mode USD tests run instead of being skipped (#24).
 - Added `core_io.publish_every_n_steps` decimation via `IsaacSimulationGate` for `/clock` and `/joint_states` (#25).

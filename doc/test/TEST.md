@@ -25,3 +25,28 @@ truth) -- regenerate it when you add or remove specs.
 | Test | Description |
 |------|-------------|
 | `pytest and pytest-cov run under Isaac Sim python` | pytest reports its version and pytest-cov imports under Isaac Sim's bundled Python |
+
+## pytest unit tests
+
+The Dockerfile's `devel-test` stage runs the suite after the Bats smoke
+tests using Isaac Sim's bundled Python (`/isaac-sim/python.sh`).
+`pyproject.toml` sets `test/pytest` as the test path and adds `src` to
+the Python import path. pytest-cov reports missing lines for
+`isaac_ros_io` and enforces 80% coverage with `--cov-fail-under=80`.
+
+### test/pytest/unit/test_plugin_toml.py
+
+| Test | Description |
+|------|-------------|
+| `test_entry_point_resolves_to_callable` | Manifest entry points to the callable `isaac_ros_io:attach` |
+| `test_kit_args_enable_required_extensions` | Kit arguments enable the Isaac Sim ROS 2 bridge and OmniGraph |
+
+### test/pytest/unit/test_attach.py
+
+| Test | Description |
+|------|-------------|
+| `test_attach_signature` | Entry point takes three required positional-or-keyword arguments |
+| `test_attach_returns_none_and_logs_at_info` | Valid arguments produce an INFO log record and return `None` |
+| `test_attach_accepts_non_dict_mapping` | Config accepts a read-only mapping |
+| `test_attach_rejects_invalid_arguments` | Invalid arguments raise the expected exception and identify the offending argument or key |
+| `test_import_does_not_load_host_or_runtime_modules` | Importing the package leaves `omni`, `pxr`, `rclpy`, and `isaac_devkit` unloaded |

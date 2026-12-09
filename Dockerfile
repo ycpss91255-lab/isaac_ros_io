@@ -620,6 +620,7 @@ ENV BATS_LIB_PATH="/usr/lib/bats"
 
 # pytest runs under Isaac Sim's bundled Python, the interpreter the plugin
 # is loaded into. Versions pinned for reproducible test runs.
+# The pytest run with --cov-fail-under=80 will be added with the package skeleton (#23).
 RUN /isaac-sim/python.sh -m pip install --no-cache-dir \
         pytest==8.3.5 pytest-cov==6.1.1
 

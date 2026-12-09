@@ -21,17 +21,25 @@ def attach():
 def setup_recorder(monkeypatch):
     import isaac_ros_io
     import isaac_ros_io.core_graph
+    import isaac_ros_io.sensor_io
 
     calls = []
-    result = object()
+    core_result = object()
+    sensor_specs = []
 
-    def setup(stage, robot_prim, config):
-        calls.append((stage, robot_prim, config))
-        return result
+    def setup_core(stage, robot_prim, config):
+        calls.append(("core", stage, robot_prim, config))
+        return core_result
+
+    def setup_sensors(stage, robot_prim, config, *, reserved_topics=()):
+        calls.append(("sensors", stage, robot_prim, config, reserved_topics))
+        return sensor_specs
 
     monkeypatch.setattr(isaac_ros_io, "_core_io", None, raising=False)
-    monkeypatch.setattr(isaac_ros_io.core_graph, "setup_core_io", setup)
-    return calls, result
+    monkeypatch.setattr(isaac_ros_io, "_sensor_specs", None, raising=False)
+    monkeypatch.setattr(isaac_ros_io.core_graph, "setup_core_io", setup_core)
+    monkeypatch.setattr(isaac_ros_io.sensor_io, "setup_sensor_io", setup_sensors)
+    return calls, core_result, sensor_specs
 
 
 @pytest.fixture
@@ -71,12 +79,11 @@ def test_attach_accepts_non_dict_mapping(attach, valid_arguments, setup_recorder
 def test_attach_calls_setup_once_and_retains_core_io(attach, valid_arguments, setup_recorder):
     import isaac_ros_io
 
-    calls, result = setup_recorder
+    calls, result, _ = setup_recorder
 
     assert attach(**valid_arguments) is None
 
-    assert len(calls) == 1
-    stage, robot_prim, config = calls[0]
+    [(stage, robot_prim, config)] = [args for kind, *args in calls if kind == "core"]
     assert stage is valid_arguments["stage"]
     assert robot_prim == valid_arguments["robot_prim"]
     assert config is valid_arguments["config"]
@@ -105,8 +112,110 @@ def test_attach_rejects_invalid_arguments(
     with pytest.raises(error, match=message_pattern):
         attach(**valid_arguments)
 
-    calls, _ = setup_recorder
+    calls, _, _ = setup_recorder
     assert calls == []
+
+
+def test_attach_parses_sensors_then_sets_up_core_and_sensors(
+    attach, valid_arguments, setup_recorder, monkeypatch
+):
+    import isaac_ros_io
+    from isaac_ros_io import sensor_io
+
+    calls, _, sensor_specs = setup_recorder
+    config = valid_arguments["config"]
+    config["sensors"] = {"namespace": "fleet/robot", "topics": {"imu": "/robot/imu"}}
+    parse_sensor_config = sensor_io.parse_sensor_config
+
+    def parse(config):
+        calls.append(("parse", config))
+        return parse_sensor_config(config)
+
+    monkeypatch.setattr(sensor_io, "parse_sensor_config", parse)
+
+    assert attach(**valid_arguments) is None
+
+    assert [kind for kind, *_ in calls] == ["parse", "core", "sensors"]
+    assert calls[0][1] is config
+    _, core_stage, core_robot, core_config = calls[1]
+    _, sensor_stage, sensor_robot, sensor_config, reserved_topics = calls[2]
+    assert core_stage is sensor_stage is valid_arguments["stage"]
+    assert core_robot == sensor_robot == valid_arguments["robot_prim"]
+    assert core_config is config
+    assert isinstance(sensor_config, sensor_io.SensorIoConfig)
+    assert sensor_config.namespace == "fleet/robot"
+    assert dict(sensor_config.topics) == {"imu": "/robot/imu"}
+    assert reserved_topics == ("/clock", "/joint_states", "/joint_command")
+    assert isaac_ros_io._sensor_specs is sensor_specs
+
+
+@pytest.mark.parametrize(
+    ("publish_clock", "expected_topics"),
+    [
+        (True, ("/sim_clock", "/joint_states", "/joint_command")),
+        (False, ("/joint_states", "/joint_command")),
+    ],
+    ids=["clock_enabled", "clock_disabled"],
+)
+def test_attach_passes_configured_core_topics_to_sensor_setup(
+    attach, valid_arguments, setup_recorder, publish_clock, expected_topics
+):
+    valid_arguments["config"]["core_io"] = {
+        "clock_topic": "sim_clock",
+        "publish_clock": publish_clock,
+    }
+    calls, _, _ = setup_recorder
+
+    attach(**valid_arguments)
+
+    assert [kind for kind, *_ in calls] == ["core", "sensors"]
+    assert calls[1][4] == expected_topics
+
+
+@pytest.mark.parametrize(
+    ("value", "error", "error_name"),
+    [({"unexpected": True}, ValueError, "unexpected"), ([], TypeError, "sensors")],
+)
+def test_attach_rejects_invalid_sensors_before_setup(
+    attach, valid_arguments, setup_recorder, value, error, error_name
+):
+    valid_arguments["config"]["sensors"] = value
+    calls, _, _ = setup_recorder
+
+    with pytest.raises(error, match=re.escape(error_name)):
+        attach(**valid_arguments)
+
+    assert calls == []
+
+
+def test_attach_passes_disabled_sensor_config_to_setup(attach, valid_arguments, setup_recorder):
+    valid_arguments["config"]["sensors"] = {"enabled": False}
+    calls, _, _ = setup_recorder
+
+    attach(**valid_arguments)
+
+    assert [kind for kind, *_ in calls] == ["core", "sensors"]
+    assert calls[1][3].enabled is False
+
+
+def test_attach_skips_sensor_setup_if_core_setup_raises(
+    attach, valid_arguments, setup_recorder, monkeypatch
+):
+    from isaac_ros_io import core_graph
+
+    calls, _, _ = setup_recorder
+    setup_core_io = core_graph.setup_core_io
+
+    def fail_setup(stage, robot_prim, config):
+        setup_core_io(stage, robot_prim, config)
+        raise RuntimeError("Core setup failed")
+
+    monkeypatch.setattr(core_graph, "setup_core_io", fail_setup)
+
+    with pytest.raises(RuntimeError, match=re.escape("Core setup failed")):
+        attach(**valid_arguments)
+
+    assert [kind for kind, *_ in calls] == ["core"]
 
 
 def test_import_does_not_load_host_or_runtime_modules():
@@ -117,8 +226,9 @@ import sys
 import isaac_ros_io
 import isaac_ros_io.core_graph
 import isaac_ros_io.drive_mode
+import isaac_ros_io.sensor_io
 
-forbidden = {"omni", "pxr", "rclpy", "isaac_devkit", "isaacsim", "usdrt"}
+forbidden = {"omni", "pxr", "isaacsim", "rclpy", "isaac_devkit", "usdrt"}
 loaded = {module for module in sys.modules if module.split(".")[0] in forbidden}
 assert not loaded, f"Unexpected modules loaded: {sorted(loaded)}"
 """

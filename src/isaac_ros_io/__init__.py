@@ -7,15 +7,17 @@ from typing import Any
 __all__ = ["attach"]
 
 _LOGGER = logging.getLogger(__name__)
+_core_io = None
 
 
 def attach(stage: Any, robot_prim: str, config: Mapping[str, Any]) -> None:
-    """Validate and log the plugin arguments.
+    """Validate the plugin arguments and set up core ROS I/O.
 
     The isaac host calls this once before play via
     `ISAAC_IO_PLUGIN=isaac_ros_io:attach`. The host passes config as an
-    opaque dict currently holding usd_path (an absolute path) and
-    robot_prim (a prim path). ROS I/O will be added in #3.
+    mapping containing usd_path (an absolute path) and robot_prim
+    (a prim path). The optional config["core_io"] mapping overrides
+    the core graph settings.
     """
     if stage is None:
         raise ValueError("isaac_ros_io.attach: stage must not be None")
@@ -34,3 +36,8 @@ def attach(stage: Any, robot_prim: str, config: Mapping[str, Any]) -> None:
         robot_prim,
         config["usd_path"],
     )
+
+    from isaac_ros_io import core_graph
+
+    global _core_io
+    _core_io = core_graph.setup_core_io(stage, robot_prim, config)

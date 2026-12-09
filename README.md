@@ -1,8 +1,7 @@
 # isaac_ros_io
 
 ROS 2 I/O plugin for Isaac Sim. It owns all ROS 2 input and output of the
-simulation: `/clock`, `/joint_states`, `/joint_command` (interpreted by
-each joint's USD DriveAPI mode), and sensors (camera, LiDAR, IMU), built from
+simulation: `/clock`, `/joint_states`, `/joint_command`, and sensors (camera, LiDAR, IMU), built from
 OmniGraph nodes of `isaacsim.ros2.bridge`. The isaac repo itself does not
 touch ROS; it calls this plugin before play.
 
@@ -21,6 +20,16 @@ and is not runnable on its own. Targets and verification items:
 - Isaac Sim 6.x
 - ROS 2 Humble
 - `isaacsim.ros2.bridge` extension
+
+## Joint commands
+
+`/joint_command` uses Isaac Sim's built-in `ROS2SubscribeJointState` → `IsaacArticulationController` wiring. Commands pass through unchanged.
+
+- Send only the field that matches each joint's USD DriveAPI mode. Skip passive joints.
+- On non-metre stages, send prismatic position and velocity in stage units. The controller applies stage units despite documenting metres and metres per second. `/joint_states` publishes in SI.
+- On Newton, enforce authored `maxJointVelocity` limits in the driver. On non-SI stages, send effort in stage force or torque units.
+
+At attach, the plugin warns about prismatic joints on non-metre stages, authored velocity limits ignored by Newton, and passive joints without DriveAPI. Engine detection runs once at attach.
 
 ## Development
 

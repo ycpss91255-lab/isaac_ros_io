@@ -48,8 +48,88 @@ the Python import path. pytest-cov reports missing lines for
 | `test_attach_signature` | Entry point takes three required positional-or-keyword arguments |
 | `test_attach_returns_none_and_logs_at_info` | Valid arguments produce an INFO log record and return `None` |
 | `test_attach_accepts_non_dict_mapping` | Config accepts a read-only mapping |
-| `test_attach_rejects_invalid_arguments` | Invalid arguments raise the expected exception and identify the offending argument or key |
-| `test_import_does_not_load_host_or_runtime_modules` | Importing the package leaves `omni`, `pxr`, `rclpy`, and `isaac_devkit` unloaded |
+| `test_attach_calls_setup_once_and_retains_core_io` | Calls setup once with the original arguments, retains its result, and returns `None` |
+| `test_attach_rejects_invalid_arguments` | Invalid arguments raise the expected exception and identify the offending argument or key before calling core I/O setup |
+| `test_import_does_not_load_host_or_runtime_modules` | Importing the package, `core_graph`, and `drive_mode` leaves `omni`, `pxr`, `rclpy`, `isaac_devkit`, `isaacsim`, and `usdrt` unloaded |
+
+### test/pytest/unit/test_core_graph.py
+
+| Test | Description |
+|------|-------------|
+| `test_parse_defaults` | Missing or null core I/O settings use defaults, including `publish_every_n_steps=1`, and unrelated keys are ignored |
+| `test_parse_overrides` | A read-only mapping can override all core I/O settings, including `publish_every_n_steps` |
+| `test_parse_rejects_invalid_topics` | Invalid ROS 2 topic names identify the offending setting |
+| `test_parse_rejects_invalid_options` | Rejects invalid triggers, queue sizes, clock flags, publish step counts, and graph paths with an error naming the invalid key |
+| `test_parse_rejects_rate` | Rejects a rate override and names the key |
+| `test_parse_rejects_non_mapping` | Rejects core I/O settings supplied as a non-mapping |
+| `test_parse_rejects_duplicate_topics` | Requires three distinct topics |
+| `test_build_wheel_graph` | Checks both triggers, the four direct command connections, the robot path, and default publishing without a gate |
+| `test_build_targets_explicit_articulation_root` | Targets the joint reader and articulation controller at the supplied root |
+| `test_build_gates_publishers_by_step_count` | Checks both triggers with and without the clock. The gate decimates publishing while both command nodes run directly from the trigger |
+| `test_build_mixed_graph_sorts_command_joints` | Sorts driven joints in the graph spec and leaves the controller's joint names connected to the subscriber |
+| `test_build_omits_disabled_nodes` | Omits clock or command nodes and their wiring when disabled or unnecessary |
+| `test_build_uses_configured_topics_queue_and_path` | Applies configured topics, queue sizes, and graph path to the spec |
+| `test_build_rejects_invalid_robot_prim` | Rejects invalid robot prim paths |
+| `test_build_rejects_invalid_articulation_root` | Rejects invalid articulation root paths and names the invalid argument |
+| `test_apply_graph_edits_once` | Applies each pipeline stage in one edit, converts the target, and returns the edit result |
+| `test_apply_graph_default_target_requires_usdrt` | Raises an import error before editing when the default target converter lacks `usdrt` |
+| `test_core_graph_data_classes_are_frozen` | Config and graph spec reject field reassignment |
+| `test_find_articulation_root_prefers_robot_prim` | Uses the robot prim when it and a descendant have ArticulationRootAPI |
+| `test_find_articulation_root_finds_nested_root` | Finds a nested root when joints are in a sibling Physics scope |
+| `test_find_articulation_root_descends_instance_proxies` | Returns the articulation root path under the robot instance |
+| `test_find_articulation_root_rejects_missing_robot_prim` | Reports the missing robot prim path |
+| `test_find_articulation_root_rejects_missing_api` | Raises an error when the robot subtree has no ArticulationRootAPI |
+| `test_find_articulation_root_lists_multiple_roots` | Reports both paths when the robot subtree has two candidate roots |
+| `test_velocity_limits_reads_finite_authored_limits_under_root` | Reads finite nonnegative authored limits for revolute and prismatic joints under the articulation root |
+| `test_velocity_limits_rejects_invalid_root` | Rejects a missing articulation root |
+| `test_joint_discovery_descends_instance_proxies` | Reads drive modes and the authored prismatic velocity limit from both the robot prim and the instance-proxy root |
+| `test_setup_core_io_rejects_invalid_config_before_accessing_graph` | Rejects invalid settings before using the graph API |
+| `test_startup_warnings_prismatic_stage_units` | Warns for prismatic joints on non-metre stages, lists only joints under the root in sorted order, and verifies USD stays unchanged |
+| `test_startup_warnings_newton_authored_velocity_limits` | Warns only on Newton with finite authored limits and lists affected joints in sorted order |
+| `test_resolve_physics_engine_warns_when_getter_fails` | Returns `None` and logs one warning with the exception text and Newton tensor backend hint |
+| `test_resolve_physics_engine_returns_engine_without_warning` | Returns `newton` without logging a warning when the getter succeeds |
+| `test_startup_warnings_handles_failing_engine_getter` | Logs the exception and Newton tensor backend hint when either engine getter fails and omits the Newton velocity warning for a wheel with an authored limit in the sibling Physics scope |
+| `test_startup_warnings_passive_joints` | Lists passive joints in sorted order and explains they do not respond to command messages |
+| `test_startup_warnings_order` | Returns the prismatic, Newton, and passive warnings for joints in the sibling Physics scope in that order |
+| `test_setup_core_io_checks_newton_tensors` | Enables Newton tensors before applying the graph when needed, skips an already enabled extension, PhysX, and an unknown engine, and raises an error if enabling fails |
+| `test_setup_core_io_applies_graph_and_logs_warnings` | Resolves Newton once with either engine getter, checks the Newton tensors extension, installs the graph with the nested articulation root, logs its path, logs and returns warnings for sibling Physics joints, and registers no callback |
+| `test_setup_core_io_targets_instanced_articulation` | Targets the instance-proxy root for reading and control, discovers the driven joints, connects ROS joint commands, and warns about prismatic stage units |
+| `test_setup_core_io_warns_for_prismatic_joint_in_sibling_scope` | Reports a prismatic joint in the sibling Physics scope during setup on a non-metre stage |
+
+### test/pytest/unit/test_sensors.py
+
+| Test | Description |
+|------|-------------|
+| `test_import_does_not_load_simulator_dependencies` | Importing the module leaves simulator and ROS dependencies unloaded |
+| `test_qos_profile_json` | QoS settings serialize to the bridge's JSON format |
+| `test_topic_names` | Sensor kinds produce the expected topic suffixes under normalized namespaces |
+| `test_build_specs` | Each kind produces the expected ROS message, topics, and helper settings |
+| `test_build_specs_preserves_input_order_and_propagates_custom_qos` | Specs retain sensor order and use the supplied QoS profile |
+| `test_build_specs_rejects_duplicate_topic_or_frame_id` | Duplicate topics or frames raise an error that identifies both prims |
+| `test_build_specs_rejects_invalid_name` | Invalid sensor identifiers raise an error |
+| `test_graph_node_type_constants` | Node type constants match the Isaac Sim node IDs |
+| `test_camera_graph_edits` | RGB and depth graphs configure image and camera info publishers and reuse the authored depth product |
+| `test_lidar_graph_edits` | LiDAR graphs configure scan or point cloud output and create the render product once |
+| `test_imu_graph_edits` | The IMU graph connects motion readings and simulation time to the publisher and leaves the deprecated `readGravity` input unset |
+| `test_apply_specs_edits_and_evaluates_each_graph_in_order` | Each graph is created and evaluated in spec order |
+| `test_apply_specs_strips_trailing_slash_from_graph_root` | A trailing slash on the root does not duplicate the graph path separator |
+| `test_apply_specs_rejects_relative_graph_root` | Relative graph roots raise an error |
+| `test_apply_specs_empty_input_makes_no_controller_calls` | Empty input returns no graph paths and makes no controller calls |
+| `test_discover_sensors_in_prim_range_order` | Discovery returns robot sensors in USD traversal order with the expected camera dimensions |
+| `test_discover_sensors_ignores_render_product_without_depth_api` | A render product without the depth API leaves the camera classified as RGB |
+| `test_discover_sensors_rounds_rgb_height` | The RGB height calculated from the aperture ratio is rounded to the nearest integer |
+| `test_discover_sensors_first_depth_product_wins` | The first matching depth product in USD traversal order supplies the camera dimensions |
+| `test_discover_sensors_uses_distinct_elevations_and_optional_scan_rate` | Repeated elevations count once and an unauthored scan rate is optional |
+| `test_discover_sensors_requires_exact_camera_relationship_targets` | A depth product with multiple camera targets does not qualify |
+| `test_discover_sensors_skips_depth_product_without_camera_relationship` | A depth product without a camera relationship leaves the camera classified as RGB |
+| `test_discover_sensors_rejects_depth_product_without_authored_resolution` | An unauthored resolution raises an error that includes the product path |
+| `test_discover_sensors_rejects_nonpositive_depth_resolution` | A zero width raises an error that includes the product path |
+| `test_discover_sensors_rejects_invalid_robot_path` | A missing robot prim raises an error that includes its path |
+| `test_discover_sensors_rejects_lidar_without_core_api` | A LiDAR prim without the generic core API raises an error |
+| `test_discover_sensors_rejects_lidar_without_elevations` | Missing and empty LiDAR elevation arrays raise an error |
+| `test_discover_sensors_rejects_nonpositive_aperture` | Zero and negative horizontal apertures and negative vertical apertures raise an error |
+| `test_discover_sensors_rejects_invalid_default_width` | Nonpositive widths, booleans, and floats raise an error |
+| `test_setup_sensor_publishers` | The setup workflow forwards discovery, namespace, graph root, and QoS options |
 
 ### test/pytest/unit/test_fastdds_profiles.py
 

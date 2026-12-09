@@ -1,4 +1,4 @@
-"""Classify USD joint control modes from DriveAPI gains.
+"""Classify USD joint control modes from DriveAPI gains, including instance proxies.
 
 The precedence follows isaacsim.ros2.control 0.1.6, urdf_synth.py:60-81,
 and aligns with asset_converter.
@@ -62,6 +62,7 @@ def _validate_gain(field: str, value: Real | None, joint: str | None) -> Real:
 def joint_modes(stage: Usd.Stage, articulation_root_path: str | Sdf.Path) -> dict[str, JointMode]:
     """Return joint modes by prim name for the subtree at the given root.
 
+    Include joints reached through instance proxies.
     Read angular drives on revolute joints and linear drives on prismatic
     joints. Skip fixed and other joint types. Treat unauthored gains as zero.
     Raise ValueError if the root prim is invalid or a drive gain fails the
@@ -81,7 +82,7 @@ def joint_modes(stage: Usd.Stage, articulation_root_path: str | Sdf.Path) -> dic
         raise ValueError(f"Invalid articulation root prim: {articulation_root_path!r}")
 
     modes: dict[str, JointMode] = {}
-    for prim in Usd.PrimRange(root):
+    for prim in Usd.PrimRange(root, Usd.TraverseInstanceProxies()):
         if prim.IsA(UsdPhysics.RevoluteJoint):
             instance = "angular"
         elif prim.IsA(UsdPhysics.PrismaticJoint):

@@ -95,3 +95,38 @@ the Python import path. pytest-cov reports missing lines for
 | `test_setup_core_io_applies_graph_and_logs_warnings` | Resolves Newton once with either engine getter, checks the Newton tensors extension, installs the graph with the nested articulation root, logs its path, logs and returns warnings for sibling Physics joints, and registers no callback |
 | `test_setup_core_io_targets_instanced_articulation` | Targets the instance-proxy root for reading and control, discovers the driven joints, connects ROS joint commands, and warns about prismatic stage units |
 | `test_setup_core_io_warns_for_prismatic_joint_in_sibling_scope` | Reports a prismatic joint in the sibling Physics scope during setup on a non-metre stage |
+
+### test/pytest/unit/test_sensors.py
+
+| Test | Description |
+|------|-------------|
+| `test_import_does_not_load_simulator_dependencies` | Importing the module leaves simulator and ROS dependencies unloaded |
+| `test_qos_profile_json` | QoS settings serialize to the bridge's JSON format |
+| `test_topic_names` | Sensor kinds produce the expected topic suffixes under normalized namespaces |
+| `test_build_specs` | Each kind produces the expected ROS message, topics, and helper settings |
+| `test_build_specs_preserves_input_order_and_propagates_custom_qos` | Specs retain sensor order and use the supplied QoS profile |
+| `test_build_specs_rejects_duplicate_topic_or_frame_id` | Duplicate topics or frames raise an error that identifies both prims |
+| `test_build_specs_rejects_invalid_name` | Invalid sensor identifiers raise an error |
+| `test_graph_node_type_constants` | Node type constants match the Isaac Sim node IDs |
+| `test_camera_graph_edits` | RGB and depth graphs configure image and camera info publishers and reuse the authored depth product |
+| `test_lidar_graph_edits` | LiDAR graphs configure scan or point cloud output and create the render product once |
+| `test_imu_graph_edits` | The IMU graph connects motion readings and simulation time to the publisher and leaves the deprecated `readGravity` input unset |
+| `test_apply_specs_edits_and_evaluates_each_graph_in_order` | Each graph is created and evaluated in spec order |
+| `test_apply_specs_strips_trailing_slash_from_graph_root` | A trailing slash on the root does not duplicate the graph path separator |
+| `test_apply_specs_rejects_relative_graph_root` | Relative graph roots raise an error |
+| `test_apply_specs_empty_input_makes_no_controller_calls` | Empty input returns no graph paths and makes no controller calls |
+| `test_discover_sensors_in_prim_range_order` | Discovery returns robot sensors in USD traversal order with the expected camera dimensions |
+| `test_discover_sensors_ignores_render_product_without_depth_api` | A render product without the depth API leaves the camera classified as RGB |
+| `test_discover_sensors_rounds_rgb_height` | The RGB height calculated from the aperture ratio is rounded to the nearest integer |
+| `test_discover_sensors_first_depth_product_wins` | The first matching depth product in USD traversal order supplies the camera dimensions |
+| `test_discover_sensors_uses_distinct_elevations_and_optional_scan_rate` | Repeated elevations count once and an unauthored scan rate is optional |
+| `test_discover_sensors_requires_exact_camera_relationship_targets` | A depth product with multiple camera targets does not qualify |
+| `test_discover_sensors_skips_depth_product_without_camera_relationship` | A depth product without a camera relationship leaves the camera classified as RGB |
+| `test_discover_sensors_rejects_depth_product_without_authored_resolution` | An unauthored resolution raises an error that includes the product path |
+| `test_discover_sensors_rejects_nonpositive_depth_resolution` | A zero width raises an error that includes the product path |
+| `test_discover_sensors_rejects_invalid_robot_path` | A missing robot prim raises an error that includes its path |
+| `test_discover_sensors_rejects_lidar_without_core_api` | A LiDAR prim without the generic core API raises an error |
+| `test_discover_sensors_rejects_lidar_without_elevations` | Missing and empty LiDAR elevation arrays raise an error |
+| `test_discover_sensors_rejects_nonpositive_aperture` | Zero and negative horizontal apertures and negative vertical apertures raise an error |
+| `test_discover_sensors_rejects_invalid_default_width` | Nonpositive widths, booleans, and floats raise an error |
+| `test_setup_sensor_publishers` | The setup workflow forwards discovery, namespace, graph root, and QoS options |

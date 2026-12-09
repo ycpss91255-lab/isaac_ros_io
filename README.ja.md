@@ -36,6 +36,21 @@ NVIDIA Isaac ROS（`isaac_ros_*`）とは別物。
 `nvcr.io/nvidia/isaac-sim:6.2.0.1` をベースにビルドする。ビルドには
 `just docker build`、ビルドとスモークテストの実行には `just docker build test` を使う。
 
+## Fast DDS プロファイル
+
+- `config/fastdds.xml` — 同一ホスト内（コンテナ間を含む）で使用。組み込み
+  トランスポート（SHM を含む）を無効化し、UDPv4 のみを使用する。
+- `config/fastdds_tcp_server.xml` — ネットワークをまたぐ通信の Isaac 側（配信側）。
+  TCP ポート 42100 で待ち受ける。
+- `config/fastdds_tcp_client.xml` — リモートの購読側からサーバーに接続する。
+  接続先 `10.2.23.83:42100` は環境固有のため、利用するネットワークに合わせて変更する。
+
+Isaac Sim と通信相手の ROS 2 ノードを起動する前に、各プロセスの環境で
+`export FASTRTPS_DEFAULT_PROFILES_FILE=/absolute/path/to/config/<file>.xml` を実行する。
+Kit 起動前の Isaac Sim の環境設定（`FASTRTPS_DEFAULT_PROFILES_FILE`、
+`LD_LIBRARY_PATH`、`ROS_DISTRO` など）の組み込みは対応待ち。
+[ycpss91255-lab/isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671) を参照。
+
 ## 出典
 
 [ycpss91255-lab/isaac @ c068e3a](https://github.com/ycpss91255-lab/isaac/tree/c068e3a)

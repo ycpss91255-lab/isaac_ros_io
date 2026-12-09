@@ -135,6 +135,8 @@ The development image uses NVIDIA's official `nvcr.io/nvidia/isaac-sim:6.2.0.1`
 image through the `ycpss91255-lab/base` template. Run `just docker build` to
 build the image, or `just docker build test` to build and run the smoke tests.
 
+For GPU integration test instructions, see [doc/integration/RUNNER.md](doc/integration/RUNNER.md) (zh-TW).
+
 ## Fast DDS profiles
 
 - `config/fastdds.xml` — Same host, including across containers. Uses UDPv4

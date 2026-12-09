@@ -122,6 +122,8 @@ isaac 與 base 端尚有以下待辦事項。
 `nvcr.io/nvidia/isaac-sim:6.2.0.1` 映像。執行 `just docker build`
 可建置映像，執行 `just docker build test` 則會建置映像並執行冒煙測試（smoke test）。
 
+需要 GPU 的整合測試執行方式見 [doc/integration/RUNNER.md](doc/integration/RUNNER.md)（僅 zh-TW）。
+
 ## Fast DDS 設定檔
 
 - `config/fastdds.xml` — 同一主機（含跨容器）。僅使用 UDPv4，

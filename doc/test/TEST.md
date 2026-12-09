@@ -202,3 +202,49 @@ the Python import path. pytest-cov reports missing lines for
 | `test_tcp_server_listening_port` | The TCP server profile declares a valid listening port |
 | `test_tcp_client_initial_peer` | The TCP client profile specifies an initial peer with a valid IPv4 address and physical port |
 | `test_tcp_client_connects_to_server_listening_port` | The TCP client's physical port matches the server's listening port |
+
+### test/pytest/unit/test_integration_runner.py
+
+| Test | Description |
+|------|-------------|
+| `test_parse_args_defaults` | Checks required arguments and runner defaults |
+| `test_parse_args_overrides` | Applies custom engine, timing, headless, manifest, and Kit options |
+| `test_parse_args_accepts_usd_url` | Accepts a remote USD URL |
+| `test_parse_args_errors` | Exits with code 2 for missing or invalid arguments |
+| `test_load_repo_plugin_kit_args` | Reads the ROS 2 bridge and OmniGraph flags from the manifest |
+| `test_load_plugin_kit_args_missing_key` | Uses an empty list when the manifest omits Kit arguments |
+| `test_load_plugin_kit_args_rejects_non_string` | Rejects non-string Kit arguments |
+| `test_runner_constants` | Checks engine choices, repository root, and exit codes |
+| `test_engine_kit_args` | Selects the engine and enables the Newton extension when needed |
+| `test_engine_kit_args_rejects_unknown_engine` | Rejects an unsupported engine and names it |
+| `test_build_kit_args_preserves_order_and_inputs` | Combines engine, manifest, and CLI arguments in order without mutating inputs |
+| `test_simulation_app_config_copies_kit_args` | Sets headless mode and copies Kit arguments |
+| `test_play_settings_default` | Checks the exact settings for rate-limited, fixed-step playback at 60 Hz |
+| `test_play_settings_custom_rate` | Sets the playback rate limit to 30 Hz |
+| `test_play_settings_rejects_invalid_rate` | Rejects zero, negative integers, floats, booleans, and strings with a ValueError naming `rate_hz` |
+| `test_apply_play_settings_sets_each_value_in_order` | Records a set call for each setting in dictionary order |
+| `test_attach_config_resolves_relative_usd` | Resolves a relative USD path for attach |
+| `test_attach_config_preserves_usd_url` | Preserves the remote USD URL for attach |
+| `test_wall_timeout` | Applies the default wall timeout formula or an explicit override |
+| `test_loop_state` | Classifies progress and gives completion priority over timeout |
+| `test_format_status` | Formats a single prefixed JSON line with sorted keys |
+| `test_run_playback_order[newton]` | Starts the app, attaches the robot, enables warm start through the default callback API, applies all playback settings, plays, steps, and closes with code 0 in order |
+| `test_run_playback_order[physx]` | Starts the app, attaches the robot, applies all playback settings, plays, steps, and closes with code 0 in order without enabling warm start |
+| `test_import_does_not_load_host_or_runtime_modules` | Imports the runner without loading simulation or ROS modules |
+
+### test/pytest/unit/test_ros_receiver.py
+
+| Test | Description |
+|------|-------------|
+| `test_stamp_to_sec` | Converts seconds and nanoseconds to fractional seconds |
+| `test_rate_hz_without_positive_span` | Returns no rate for a missing or zero sample span |
+| `test_rate_hz` | Computes the sample rate from the first and last times |
+| `test_topic_stats_empty` | Reports zero messages and empty statistics |
+| `test_topic_stats_without_stamps` | Computes the wall rate when messages have no stamps |
+| `test_topic_stats_joint_names_and_non_monotonic_stamps` | Collects sorted unique joint names and counts backward stamps |
+| `test_parse_args_defaults` | Checks receiver duration, topic, and strict-mode defaults |
+| `test_parse_args_overrides` | Applies a custom duration, topics, and strict mode |
+| `test_parse_args_rejects_zero_seconds` | Exits with code 2 for a zero duration |
+| `test_build_report` | Builds a JSON-serializable report keyed by topic |
+| `test_exit_code` | Requires received messages in strict mode |
+| `test_import_does_not_load_ros_modules` | Imports the receiver without loading ROS modules |

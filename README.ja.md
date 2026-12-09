@@ -137,6 +137,8 @@ NVIDIA 公式の `nvcr.io/nvidia/isaac-sim:6.2.0.1` イメージを使用しま�
 `just docker build` でイメージをビルドできます。
 `just docker build test` ではビルド後にスモークテストを実行します。
 
+GPU が必要な統合テストの実行方法は [doc/integration/RUNNER.md](doc/integration/RUNNER.md)（繁体字中国語）を参照してください。
+
 ## Fast DDS プロファイル
 
 - `config/fastdds.xml` — 同一ホスト内（コンテナ間を含む）で使用。組み込み

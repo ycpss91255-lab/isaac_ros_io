@@ -122,6 +122,8 @@ isaac 和 base 端还有以下待办事项。
 `nvcr.io/nvidia/isaac-sim:6.2.0.1` 镜像。运行 `just docker build`
 可构建镜像，运行 `just docker build test` 则会构建镜像并运行冒烟测试。
 
+需要 GPU 的集成测试运行方法见 [doc/integration/RUNNER.md](doc/integration/RUNNER.md)（仅繁体中文）。
+
 ## Fast DDS 配置文件
 
 - `config/fastdds.xml` — 同一主机（含跨容器）。仅使用 UDPv4，

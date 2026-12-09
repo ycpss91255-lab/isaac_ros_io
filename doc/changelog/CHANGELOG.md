@@ -14,11 +14,14 @@
 - Added Fast DDS profiles `config/fastdds.xml` (UDPv4 only) and `config/fastdds_tcp_server.xml` / `config/fastdds_tcp_client.xml` (TCPv4) with pytest checks of their transport settings (#27).
 - The `attach` entry point now sets up sensor publishers from `isaac_ros_io.sensors` after the core I/O graph. The `sensors` config can disable publishers or override the namespace, topics, graph root, and default camera width. Unknown config keys are rejected, and a robot without sensors is only logged (#28).
 - Added camera and IMU publish rates via `sensors.rates`, keyed by sensor name or kind, with optional `sensors.render_hz` and `sensors.physics_hz` source overrides. Camera image and info helpers use `frameSkipCount`, deprecated in Isaac Sim 6.2, to reduce topic frequency without editing USD. The replacement `omni:sensor:tickRate` requires editing the sensor prim and allows writers to republish stale frames. IMU rates above the render frequency use a physics-step trigger in the ONDEMAND pipeline. Attach warns when source limits or integer tick intervals prevent meeting the requested rate within tolerance. RTX LiDAR keeps its own rate, and `scanRateBaseHz` is informational only (#32).
+- Added `test/integration/runner.py` with 60 Hz fixed time stepping, `test/integration/ros_receiver.py`, unit tests for argument parsing, Kit argument assembly, and receiver statistics, and a zh-TW guide for running the integration test (#29).
 
 ### Changed
 - README (all four languages) documents features, built-in `/joint_command` wiring with attach-time warnings, known upstream issues, and the intended isaac integration flow with pending items (#30).
 - Consolidated CI into `main.yaml` with a single required `ci-rollup` check and a `merge_group` trigger. Enabled `free_disk_space` and `disable_cache` for the Isaac Sim build (#22).
 - Exposed Isaac Sim's bundled OpenUSD (`omni.usd.libs`) to pytest in `devel-test` so the drive-mode USD tests run instead of being skipped (#24).
+- Copied `test/integration/` into `devel-test` for the unit tests (#29).
+- Updated the integration runner to enable Newton warm start through `SimulationManager.enable_default_callbacks(enable_warm_start=True)` in place of the deprecated `enable_warm_start_callback`, with a unit test covering the run order (#29).
 - Added `core_io.publish_every_n_steps` decimation via `IsaacSimulationGate` for `/clock` and `/joint_states` (#25).
 - Wired `/joint_command` directly from Isaac Sim's built-in `ROS2SubscribeJointState` to `IsaacArticulationController`. At attach, warn about prismatic joints on non-metre stages, authored `maxJointVelocity` limits ignored by Newton, and passive joints (#31).
 

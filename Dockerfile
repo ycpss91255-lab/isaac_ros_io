@@ -642,12 +642,22 @@ RUN bats /smoke_test/
 
 # Run plugin unit tests as the non-root user against the read-only copies.
 # Keep coverage data in /tmp and disable pytest cache and Python bytecode writes.
+# Expose Isaac Sim's bundled OpenUSD so the drive-mode USD tests can import pxr.
 WORKDIR /pytest_test
 COPY pyproject.toml plugin.toml /pytest_test/
 COPY src/ /pytest_test/src/
 COPY test/pytest/ /pytest_test/test/pytest/
-RUN COVERAGE_FILE=/tmp/.coverage PYTHONDONTWRITEBYTECODE=1 \
-    /isaac-sim/python.sh -m pytest -p no:cacheprovider \
+RUN set -eu; \
+    set -- /isaac-sim/extscache/omni.usd.libs-*; \
+    if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then \
+        echo "Expected exactly one omni.usd.libs directory under /isaac-sim/extscache" >&2; \
+        exit 1; \
+    fi; \
+    export PYTHONPATH="$1${PYTHONPATH:+:$PYTHONPATH}"; \
+    export LD_LIBRARY_PATH="$1/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; \
+    /isaac-sim/python.sh -c "from pxr import Usd, UsdPhysics"; \
+    COVERAGE_FILE=/tmp/.coverage PYTHONDONTWRITEBYTECODE=1 \
+    /isaac-sim/python.sh -m pytest -p no:cacheprovider -rs \
         --cov=isaac_ros_io --cov-report=term-missing --cov-fail-under=80
 
 ############################## builder + runtime split (optional) ##############################

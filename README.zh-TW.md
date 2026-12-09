@@ -57,19 +57,22 @@ isaac 主程式會在開始播放前呼叫此外掛程式。
    但文件標示的單位分別是 m 與 m/s。
    當 `metersPerUnit = 0.01` 時，0.5 m/s 的指令會以 0.005 m/s 套用，
    0.3 m 的指令則會以 0.003 m 套用。PhysX 和 Newton 都會出現這個情況。
+   NVIDIA 確認文件與程式碼對移動關節單位的定義不一致，並表示會修正。
    請使用以公尺為單位的場景（`metersPerUnit = 1`）。
    （[#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54)、
    [IsaacSim#977](https://github.com/isaac-sim/IsaacSim/issues/977)）
 2. Newton 不會套用已設定的 `maxJointVelocity`。Newton 會從 USD 讀取
    12.56 rad/s 的上限，但下達 20 rad/s 的指令後，速度在 Newton 上穩定於
    20.00 rad/s，在 PhysX 上則穩定於 12.56 rad/s。
-   Newton 的 MuJoCo 求解器將 `joint_velocity_limit` 標為不支援，
-   因此這可能是已知限制。PhysX 會限制速度而不發出提示。
-   使用 Newton 時，驅動程式必須自行限制速度。
+   NVIDIA 已重現此問題，並確認 Newton 的 MuJoCo 求解器不支援
+   `joint_velocity_limit`。NVIDIA 會在文件中說明此限制並新增警告。
+   是否強制套用此上限仍未決定。PhysX 會限制速度而不發出提示。
+   使用 Newton 時，暫時的因應方式是在自己的控制器或驅動程式中限制速度指令，
+   或使用驅動元件的施力上限或阻尼。請勿依賴 Newton 的 `maxJointVelocity`。
    （[#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55)、
    [IsaacSim#978](https://github.com/isaac-sim/IsaacSim/issues/978)）
 
-這兩個問題都已用最小重現範例重現，並已回報上游。
+這兩個問題都已用最小重現範例重現，也已回報上游，NVIDIA 已確認這兩個問題。
 驗證結果記錄於上述 isaac_physics_test 議題。
 外掛程式保留內建連線，只會發出警告，不會繞過這些問題。
 這項決定記錄於 [#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31)。

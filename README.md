@@ -62,19 +62,26 @@ torque units.
    commands in stage units, although its documentation specifies m and m/s.
    With `metersPerUnit = 0.01`, a 0.5 m/s command is applied as 0.005 m/s,
    and a 0.3 m command as 0.003 m. This occurs on both PhysX and Newton.
+   NVIDIA confirmed that the documentation and code disagree on prismatic
+   joint units and said they will fix the discrepancy.
    Use metre stages (`metersPerUnit = 1`).
    ([#54](https://github.com/ycpss91255-lab/isaac_physics_test/issues/54),
    [IsaacSim#977](https://github.com/isaac-sim/IsaacSim/issues/977))
 2. Newton does not apply the authored `maxJointVelocity`. Newton reads the
    12.56 rad/s limit from USD, but a 20 rad/s command settles at 20.00 rad/s
    on Newton and 12.56 rad/s on PhysX.
-   Newton's MuJoCo solver marks `joint_velocity_limit` as unsupported, so this
-   may be a known limitation. PhysX clamps silently.
-   On Newton, the driver must limit velocity itself.
+   NVIDIA reproduced the issue and confirmed that Newton's MuJoCo solver does
+   not support `joint_velocity_limit`. NVIDIA will document this limitation
+   and add a warning. Whether to enforce the limit remains undecided. PhysX
+   clamps silently.
+   As an interim workaround on Newton, limit velocity commands in your
+   controller or driver, or use the drive's effort limit or damping. Do not
+   rely on `maxJointVelocity` on Newton.
    ([#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55),
    [IsaacSim#978](https://github.com/isaac-sim/IsaacSim/issues/978))
 
-Both issues were reproduced with minimal repros and reported upstream.
+Both issues were reproduced with minimal repros and reported upstream,
+and NVIDIA has confirmed both.
 Verification is documented in the linked isaac_physics_test issues.
 The plugin keeps the built-in wiring and only warns, with no workaround.
 This decision is recorded in

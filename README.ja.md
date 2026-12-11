@@ -80,11 +80,16 @@ NVIDIA Isaac ROS（`isaac_ros_*`）とは別のプロジェクトです。
    Newton では `maxJointVelocity` に頼らないでください。
    （[#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55)、
    [IsaacSim#978](https://github.com/isaac-sim/IsaacSim/issues/978)）
+3. OmniGraph 拡張は Kit の起動時に有効にする必要があります。実行時に有効にしても、
+   OmniGraph の USD スキーマが USD スキーマレジストリに登録されず、グラフを作成できません。
+   NVIDIA は修正しない方針でアップストリームの issue をクローズしました。Isaac Lab では Kit を使う起動方式が 3.1 で非推奨となり、3.2 で削除されます。
+   `plugin.toml` はこれらの拡張を起動時に有効にします。スキーマが見つからない場合、`attach` はグラフを設定する前に停止し、エラーメッセージで対処方法を示します。
+   （[IsaacLab#9133](https://github.com/isaac-sim/IsaacLab/issues/9133)、
+   [#43](https://github.com/ycpss91255-lab/isaac_ros_io/issues/43)）
 
-どちらの問題も最小構成の再現例で再現し、アップストリームに報告し、
-NVIDIA が両方の問題を確認しました。
+項目 1 と 2 は最小構成の例で再現してアップストリームに報告し、NVIDIA が両方の問題を確認しました。
 検証結果は、上記の isaac_physics_test の issue に記録されています。
-プラグインは組み込みの接続を維持して警告のみを出し、回避処理は行いません。
+項目 1 と 2 について、プラグインは組み込みの接続を維持し、警告のみを出します。
 この判断は [#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31) に記録されています。
 
 ## isaac との連携

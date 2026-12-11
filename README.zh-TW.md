@@ -70,10 +70,16 @@ isaac 主程式會在開始播放前呼叫此外掛程式。
    或使用驅動元件的施力上限或阻尼。請勿依賴 Newton 的 `maxJointVelocity`。
    （[#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55)、
    [IsaacSim#978](https://github.com/isaac-sim/IsaacSim/issues/978)）
+3. OmniGraph 擴充套件必須在 Kit 啟動時啟用。若在執行期間才啟用，
+   OmniGraph USD 結構描述就不會出現在 USD 結構描述登錄中，導致圖形無法建立。
+   NVIDIA 已關閉上游議題，且不會修正。Isaac Lab 在 3.1 版將 Kit 啟動方式標為棄用，並於 3.2 版移除。
+   `plugin.toml` 已設定在啟動時啟用這些擴充套件。若缺少結構描述，`attach` 會在設定圖形前停止，並在錯誤訊息中說明修正方式。
+   （[IsaacLab#9133](https://github.com/isaac-sim/IsaacLab/issues/9133)、
+   [#43](https://github.com/ycpss91255-lab/isaac_ros_io/issues/43)）
 
-這兩個問題都已用最小重現範例重現，也已回報上游，NVIDIA 已確認這兩個問題。
+第 1、2 項都已用最小重現範例重現並回報上游，NVIDIA 已確認這兩個問題。
 驗證結果記錄於上述 isaac_physics_test 議題。
-外掛程式保留內建連線，只會發出警告，不會繞過這些問題。
+針對第 1、2 項，外掛程式保留內建連線，只會發出警告。
 這項決定記錄於 [#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31)。
 
 ## 與 isaac 整合

@@ -442,8 +442,8 @@ def setup_camera(cfg, stage):
     sensor_type = cfg["sensor"]["type"]
     # The camera OmniGraph uses isaacsim.core.nodes (IsaacCreateRenderProduct)
     # and isaacsim.ros2.bridge (ROS2CameraHelper / ROS2CameraInfoHelper).
-    # Both must be enabled; _ensure_ros2_bridge_enabled() alone is not
-    # enough when the driver boots without BOOT_EXTENSIONS (isaac#248).
+    # OmniGraph extensions must already be enabled at Kit boot so the USD
+    # schema is registered (IsaacLab#9133). This runtime call is a no-op safety net.
     _enable_extensions("isaacsim.core.nodes", "isaacsim.ros2.bridge")
 
     if sensor_type == "realsense":

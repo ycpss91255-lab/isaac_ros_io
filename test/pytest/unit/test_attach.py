@@ -1,3 +1,4 @@
+import builtins
 import inspect
 import logging
 import os
@@ -5,7 +6,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType, SimpleNamespace
 
 import pytest
 
@@ -18,7 +19,7 @@ def attach():
 
 
 @pytest.fixture
-def setup_recorder(monkeypatch):
+def graph_setup_recorder(monkeypatch):
     import isaac_ros_io
     import isaac_ros_io.core_graph
     import isaac_ros_io.sensor_io
@@ -40,6 +41,32 @@ def setup_recorder(monkeypatch):
     monkeypatch.setattr(isaac_ros_io.core_graph, "setup_core_io", setup_core)
     monkeypatch.setattr(isaac_ros_io.sensor_io, "setup_sensor_io", setup_sensors)
     return calls, core_result, sensor_specs
+
+
+@pytest.fixture
+def setup_recorder(monkeypatch, graph_setup_recorder):
+    import isaac_ros_io
+
+    monkeypatch.setattr(isaac_ros_io, "_require_omnigraph_schema", lambda: None, raising=False)
+    return graph_setup_recorder
+
+
+@pytest.fixture
+def fake_usd_registry(monkeypatch):
+    def install(prim_definition):
+        queries = []
+
+        def find_concrete_prim_definition(name):
+            queries.append(name)
+            return prim_definition
+
+        registry = SimpleNamespace(FindConcretePrimDefinition=find_concrete_prim_definition)
+        pxr = ModuleType("pxr")
+        pxr.Usd = SimpleNamespace(SchemaRegistry=lambda: registry)
+        monkeypatch.setitem(sys.modules, "pxr", pxr)
+        return queries
+
+    return install
 
 
 @pytest.fixture
@@ -104,8 +131,14 @@ def test_attach_calls_setup_once_and_retains_core_io(attach, valid_arguments, se
     ],
 )
 def test_attach_rejects_invalid_arguments(
-    attach, valid_arguments, argument, value, error, error_name, setup_recorder
+    attach, valid_arguments, argument, value, error, error_name, setup_recorder, monkeypatch
 ):
+    import isaac_ros_io
+
+    def unexpected_preflight():
+        pytest.fail("Schema preflight ran before argument validation")
+
+    monkeypatch.setattr(isaac_ros_io, "_require_omnigraph_schema", unexpected_preflight)
     valid_arguments[argument] = value
     message_pattern = rf"(?s)\A(?=.*isaac_ros_io\.attach)(?=.*\b{re.escape(error_name)}\b)"
 
@@ -114,6 +147,90 @@ def test_attach_rejects_invalid_arguments(
 
     calls, _, _ = setup_recorder
     assert calls == []
+
+
+def test_require_omnigraph_schema_accepts_injected_registry(monkeypatch):
+    import isaac_ros_io
+
+    queries = []
+
+    def find_concrete_prim_definition(name):
+        queries.append(name)
+        return object()
+
+    registry = SimpleNamespace(FindConcretePrimDefinition=find_concrete_prim_definition)
+    monkeypatch.setitem(sys.modules, "pxr", None)
+
+    isaac_ros_io._require_omnigraph_schema(schema_registry=registry)
+
+    assert queries == ["OmniGraph"]
+
+
+def test_require_omnigraph_schema_lazily_loads_usd_registry(fake_usd_registry):
+    import isaac_ros_io
+
+    queries = fake_usd_registry(object())
+
+    isaac_ros_io._require_omnigraph_schema()
+
+    assert queries == ["OmniGraph"]
+
+
+def test_attach_runs_schema_preflight_before_graph_setup(
+    attach, valid_arguments, graph_setup_recorder, monkeypatch
+):
+    import isaac_ros_io
+
+    calls, core_result, sensor_specs = graph_setup_recorder
+
+    def preflight():
+        calls.append(("preflight",))
+
+    monkeypatch.setattr(isaac_ros_io, "_require_omnigraph_schema", preflight, raising=False)
+
+    assert attach(**valid_arguments) is None
+
+    assert [kind for kind, *_ in calls] == ["preflight", "core", "sensors"]
+    assert isaac_ros_io._core_io is core_result
+    assert isaac_ros_io._sensor_specs is sensor_specs
+
+
+def test_attach_rejects_missing_schema_without_graph_setup_or_runtime_enable(
+    attach, valid_arguments, graph_setup_recorder, fake_usd_registry, monkeypatch
+):
+    import isaac_ros_io
+
+    calls, _, _ = graph_setup_recorder
+    previous_core_io = object()
+    previous_sensor_specs = [object()]
+    monkeypatch.setattr(isaac_ros_io, "_core_io", previous_core_io)
+    monkeypatch.setattr(isaac_ros_io, "_sensor_specs", previous_sensor_specs)
+    queries = fake_usd_registry(None)
+    original_import = builtins.__import__
+
+    def forbid_omni_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name.split(".")[0] == "omni":
+            pytest.fail(f"Unexpected runtime Omni import: {name}")
+        return original_import(name, globals, locals, fromlist, level)
+
+    with monkeypatch.context() as import_guard:
+        import_guard.setattr(builtins, "__import__", forbid_omni_import)
+        import_guard.setitem(sys.modules, "omni.kit.app", None)
+        with pytest.raises(RuntimeError) as exc_info:
+            attach(**valid_arguments)
+
+    message = str(exc_info.value)
+    assert "OmniGraph" in message
+    assert "Kit boot" in message
+    assert "plugin.toml" in message
+    assert "kit_args" in message
+    assert "--enable isaacsim.ros2.bridge --enable omni.graph" in message
+    assert "--enable omni.usd.schema.omnigraph" in message
+    assert "IsaacLab#9133" in message
+    assert queries == ["OmniGraph"]
+    assert calls == []
+    assert isaac_ros_io._core_io is previous_core_io
+    assert isaac_ros_io._sensor_specs is previous_sensor_specs
 
 
 def test_attach_parses_sensors_then_sets_up_core_and_sensors(

@@ -78,13 +78,17 @@ torque units.
    rely on `maxJointVelocity` on Newton.
    ([#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55),
    [IsaacSim#978](https://github.com/isaac-sim/IsaacSim/issues/978))
+3. OmniGraph extensions must be enabled at Kit boot. Runtime enabling leaves
+   the OmniGraph USD schema unregistered in the USD schema registry, so graph creation fails.
+   NVIDIA closed the upstream report as won't fix. Isaac Lab deprecates the Kit path in 3.1 and removes it in 3.2.
+   `plugin.toml` already enables the extensions at boot. If the schema is missing, `attach` stops before graph setup with an error that explains how to fix it.
+   ([IsaacLab#9133](https://github.com/isaac-sim/IsaacLab/issues/9133),
+   [#43](https://github.com/ycpss91255-lab/isaac_ros_io/issues/43))
 
-Both issues were reproduced with minimal repros and reported upstream,
-and NVIDIA has confirmed both.
+Issues 1 and 2 were reproduced with minimal repros and reported upstream, and NVIDIA confirmed both.
 Verification is documented in the linked isaac_physics_test issues.
-The plugin keeps the built-in wiring and only warns, with no workaround.
-This decision is recorded in
-[#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31).
+For issues 1 and 2, the plugin keeps the built-in wiring and only warns.
+This decision is recorded in [#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31).
 
 ## Integration with isaac
 

@@ -1,6 +1,9 @@
 # Plugin manifest read by the isaac host (ISAAC_IO_PLUGIN=isaac_ros_io:attach).
 entry = "isaac_ros_io:attach"
-# The Isaac Lab AppLauncher must enable omni.graph at boot (see #6).
+# Any Kit launcher must enable the OmniGraph extensions at boot.
+# Runtime enabling registers the OmniGraph USD schema too late for Usd.SchemaRegistry.
+# https://github.com/isaac-sim/IsaacLab/issues/9133
+# https://github.com/ycpss91255-lab/isaac_ros_io/issues/43
 kit_args = "--enable isaacsim.ros2.bridge --enable omni.graph"
 
 # Add the [env] table once isaac#433 / isaac#671 are settled.

@@ -125,7 +125,7 @@ def boot_extension_kit_args(extensions) -> list:
     the underlying Kit process, so appending ``--enable <ext>`` pairs
     before constructing the launcher makes Kit enable those extensions
     during boot. See ``IsaacDriver.BOOT_EXTENSIONS`` for what loads there
-    and why it is an optimisation, not a requirement (isaac#248).
+    and why OmniGraph requires boot-time loading (IsaacLab#9133).
 
     Pure (host-runnable): returns the flat argv list; the caller splices
     it into ``sys.argv``. Empty / falsy input yields ``[]`` (no-op).
@@ -209,14 +209,13 @@ class IsaacDriver:
     # driver is the ROS 2 sim driver (``init_rclpy`` + the ros_io
     # contract), so it loads the ROS 2 bridge up front; ``setup_camera`` /
     # the sensor setups then find it enabled and skip their own enable.
-    # This is an optimisation, not a requirement: runtime enable through
-    # the ``omni.kit.app`` extension manager works under the Isaac Lab
-    # ``AppLauncher`` experience too. (isaac#248: the "runtime enable
-    # closes Kit" theory recorded here before was wrong -- the real failure
-    # was a ``ModuleNotFoundError`` on the deprecated
-    # ``isaacsim.core.utils``, which that experience does not load, hidden
-    # by ``close()`` in ``run()``'s ``finally``.) Subclasses may override,
-    # including with ``()``.
+    # Under AppLauncher, runtime enabling leaves the OmniGraph USD schema
+    # unregistered in Usd.SchemaRegistry, so og.Controller.edit fails with
+    # "Unable to create prim for graph" (IsaacLab#9133). Overriding with
+    # ``()`` breaks graph creation in that experience.
+    # The earlier failure in isaac#248 was a separate ModuleNotFoundError
+    # for the deprecated isaacsim.core.utils, hidden by close() in run()'s
+    # finally block.
     BOOT_EXTENSIONS: tuple = ("isaacsim.core.nodes", "isaacsim.ros2.bridge")
 
     def __init__(self) -> None:

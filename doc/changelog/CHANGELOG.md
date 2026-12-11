@@ -26,6 +26,7 @@
 - Wired `/joint_command` directly from Isaac Sim's built-in `ROS2SubscribeJointState` to `IsaacArticulationController`. At attach, warn about prismatic joints on non-metre stages, authored `maxJointVelocity` limits ignored by Newton, and passive joints (#31).
 
 ### Fixed
+- Added an attach preflight that reports how to enable OmniGraph at Kit boot when its USD schema is missing, and corrected the manifest and seed comments about runtime enabling (#43).
 - Apply `sensors.rates` kind keys only to sensors of that kind, even when another sensor has the same name (#32).
 - Choose the closest achievable camera and IMU publish rates, comparing playback ticks and physics steps for IMUs and preferring playback when their errors tie (#32).
 - Sensor rate planning reads the stage's physics rate without editing USD and falls back to 60 Hz when no usable rate is available (#32).

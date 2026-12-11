@@ -11,6 +11,21 @@ _core_io = None
 _sensor_specs = None
 
 
+def _require_omnigraph_schema(schema_registry=None) -> None:
+    """Check that Kit registered the OmniGraph USD schema at boot."""
+    if schema_registry is None:
+        from pxr import Usd
+
+        schema_registry = Usd.SchemaRegistry()
+    if schema_registry.FindConcretePrimDefinition("OmniGraph") is None:
+        raise RuntimeError(
+            "The OmniGraph extensions must be enabled at Kit boot. "
+            "Pass plugin.toml kit_args (--enable isaacsim.ros2.bridge --enable omni.graph) "
+            "or enable the schema at boot with --enable omni.usd.schema.omnigraph. "
+            "See IsaacLab#9133."
+        )
+
+
 def attach(stage: Any, robot_prim: str, config: Mapping[str, Any]) -> None:
     """Validate the plugin arguments and set up core and sensor ROS I/O.
 
@@ -32,6 +47,8 @@ def attach(stage: Any, robot_prim: str, config: Mapping[str, Any]) -> None:
     for key in ("usd_path", "robot_prim"):
         if key not in config:
             raise ValueError(f"isaac_ros_io.attach: config is missing {key!r}")
+
+    _require_omnigraph_schema()
 
     _LOGGER.info(
         "isaac_ros_io.attach: robot_prim=%s usd_path=%s",

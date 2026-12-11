@@ -49,7 +49,11 @@ the Python import path. pytest-cov reports missing lines for
 | `test_attach_returns_none_and_logs_at_info` | Valid arguments produce an INFO log record and return `None` |
 | `test_attach_accepts_non_dict_mapping` | Config accepts a read-only mapping |
 | `test_attach_calls_setup_once_and_retains_core_io` | Calls core setup once with the original arguments, retains its result, and returns `None` |
-| `test_attach_rejects_invalid_arguments` | Invalid arguments raise the expected exception and identify the offending argument or key before either setup call |
+| `test_attach_rejects_invalid_arguments` | Invalid arguments raise the expected exception and identify the offending argument or key before schema preflight or graph setup |
+| `test_require_omnigraph_schema_accepts_injected_registry` | A registered OmniGraph prim passes preflight with an injected registry and no access to `pxr` |
+| `test_require_omnigraph_schema_lazily_loads_usd_registry` | The default preflight loads `pxr.Usd` on demand and queries the USD schema registry for `OmniGraph` |
+| `test_attach_runs_schema_preflight_before_graph_setup` | Successful preflight precedes core and sensor setup, and attach retains both setup results |
+| `test_attach_rejects_missing_schema_without_graph_setup_or_runtime_enable` | A missing OmniGraph definition raises with both Kit boot fixes and the IsaacLab issue reference, skips runtime extension imports and graph setup, and preserves existing module state |
 | `test_attach_parses_sensors_then_sets_up_core_and_sensors` | Parses sensor options before core setup, forwards the same stage and robot prim along with the default reserved core topics to sensor setup, and retains the sensor specs |
 | `test_attach_passes_configured_core_topics_to_sensor_setup` | Passes the configured absolute core topics to sensor setup after core setup and omits the clock when publishing is disabled |
 | `test_attach_rejects_invalid_sensors_before_setup` | An unknown sensor option or a non-mapping sensors value raises before either setup call |

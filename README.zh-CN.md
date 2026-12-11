@@ -70,10 +70,16 @@ isaac 宿主会在开始播放前调用此插件。
    或使用驱动器的出力上限或阻尼。请勿依赖 Newton 的 `maxJointVelocity`。
    （[#55](https://github.com/ycpss91255-lab/isaac_physics_test/issues/55)、
    [IsaacSim#978](https://github.com/isaac-sim/IsaacSim/issues/978)）
+3. OmniGraph 扩展必须在 Kit 启动时启用。如果到运行时才启用，
+   OmniGraph USD 模式就不会出现在 USD 模式注册表中，导致图无法创建。
+   NVIDIA 已关闭上游议题，且不会修复。Isaac Lab 在 3.1 版弃用 Kit 启动方式，并在 3.2 版将其移除。
+   `plugin.toml` 已配置为在启动时启用这些扩展。如果缺少该模式，`attach` 会在设置图之前停止，并在错误消息中说明修复方法。
+   （[IsaacLab#9133](https://github.com/isaac-sim/IsaacLab/issues/9133)、
+   [#43](https://github.com/ycpss91255-lab/isaac_ros_io/issues/43)）
 
-这两个问题都已通过最小复现示例复现，也已报告给上游，NVIDIA 已确认这两个问题。
+第 1、2 项均已通过最小示例复现并报告给上游，NVIDIA 已确认这两个问题。
 验证结果记录在上述 isaac_physics_test 议题中。
-插件保留内置连接，只会发出警告，不会规避这些问题。
+对于第 1、2 项，插件保留内置连接，只会发出警告。
 这一决定记录在 [#31](https://github.com/ycpss91255-lab/isaac_ros_io/issues/31) 中。
 
 ## 与 isaac 集成

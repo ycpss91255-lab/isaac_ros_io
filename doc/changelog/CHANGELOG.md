@@ -26,6 +26,7 @@
 - Wired `/joint_command` directly from Isaac Sim's built-in `ROS2SubscribeJointState` to `IsaacArticulationController`. At attach, warn about prismatic joints on non-metre stages, authored `maxJointVelocity` limits ignored by Newton, and passive joints (#31).
 
 ### Fixed
+- Documented the UDP-only Fast DDS profile that restores ROS 2 communication between same-host containers using host networking, and applied it in the integration runner example (#45).
 - Added an attach preflight that reports how to enable OmniGraph at Kit boot when its USD schema is missing, and corrected the manifest and seed comments about runtime enabling (#43).
 - Apply `sensors.rates` kind keys only to sensors of that kind, even when another sensor has the same name (#32).
 - Choose the closest achievable camera and IMU publish rates, comparing playback ticks and physics steps for IMUs and preferring playback when their errors tie (#32).

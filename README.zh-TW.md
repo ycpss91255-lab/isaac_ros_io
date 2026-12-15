@@ -138,11 +138,24 @@ isaac 與 base 端尚有以下待辦事項。
 - `config/fastdds_tcp_client.xml` — 遠端訂閱端，連線至伺服器。
   請依實際網路修改特定環境的位址 `10.2.23.83:42100`。
 
-啟動 Isaac Sim 與另一端的 ROS 2 節點之前，請在各程序的環境中執行
-`export FASTRTPS_DEFAULT_PROFILES_FILE=/absolute/path/to/config/<file>.xml`。
-Isaac Sim 在 Kit 啟動前的環境設定（`FASTRTPS_DEFAULT_PROFILES_FILE`、
-`LD_LIBRARY_PATH`、`ROS_DISTRO` 等）仍待處理，見
-[ycpss91255-lab/isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)。
+在同一台主機上，若 Isaac Sim 與 ROS 2 容器皆使用主機網路與 Fast DDS
+預設設定，雙向都收不到資料。Fast DDS 會選用共享記憶體（SHM）傳輸，
+但容器之間並未共用 `/dev/shm`。`ros2 topic list` 仍會列出主題，
+兩端也都不會記錄錯誤。見 [#45](https://github.com/ycpss91255-lab/isaac_ros_io/issues/45)。
+
+在 Kit 啟動前，於 Isaac Sim 程序的環境中將 `FASTRTPS_DEFAULT_PROFILES_FILE`
+設為 `config/fastdds.xml` 的絕對路徑。ROS 2 端維持原有設定即可透過 UDP
+雙向通訊。若無法變更 Isaac Sim 的啟動方式，請改在 ROS 2 端啟動節點前設定此變數。
+
+請避免使用 `--ipc=host`。主機的 `/dev/shm` 若留有
+`carb-RStringInternals-*` 區段，可能導致 Kit 啟動失敗。即使共用
+`/dev/shm`，區段的權限也可能使 Isaac Sim 無法讀取由其他 UID 擁有的 SHM 區段。
+
+若使用 TCP，請在啟動 Isaac Sim 與 ROS 2 節點前，於各程序的環境中將
+`FASTRTPS_DEFAULT_PROFILES_FILE` 設為對應的伺服器或用戶端設定檔的絕對路徑。
+
+待支援在 Kit 啟動前設定環境變數後，外掛程式會透過 `plugin.toml` 的
+`[env]` 表格指定 UDP 設定檔。見 [isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)。
 
 ## 來源
 

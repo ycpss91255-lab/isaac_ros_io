@@ -138,11 +138,24 @@ isaac 和 base 端还有以下待办事项。
 - `config/fastdds_tcp_client.xml` — 远程订阅端，连接到服务器。
   请根据实际网络修改特定环境的地址 `10.2.23.83:42100`。
 
-启动 Isaac Sim 和另一端的 ROS 2 节点之前，请在各进程的环境中执行
-`export FASTRTPS_DEFAULT_PROFILES_FILE=/absolute/path/to/config/<file>.xml`。
-Isaac Sim 在 Kit 启动前的环境配置（`FASTRTPS_DEFAULT_PROFILES_FILE`、
-`LD_LIBRARY_PATH`、`ROS_DISTRO` 等）仍待处理，见
-[ycpss91255-lab/isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)。
+在同一台主机上，如果 Isaac Sim 和 ROS 2 容器都使用主机网络和 Fast DDS
+默认配置，两个方向都收不到数据。Fast DDS 会选择共享内存（SHM）传输，
+但容器之间没有共享 `/dev/shm`。`ros2 topic list` 仍会列出话题，
+两端也都不会记录错误。见 [#45](https://github.com/ycpss91255-lab/isaac_ros_io/issues/45)。
+
+在 Kit 启动前，在 Isaac Sim 进程的环境中将 `FASTRTPS_DEFAULT_PROFILES_FILE`
+设为 `config/fastdds.xml` 的绝对路径。ROS 2 端保持原有配置即可通过 UDP
+双向通信。如果无法修改 Isaac Sim 的启动方式，请改在 ROS 2 端启动节点前设置此变量。
+
+请避免使用 `--ipc=host`。主机的 `/dev/shm` 中残留的
+`carb-RStringInternals-*` 段可能导致 Kit 启动失败。即使共享
+`/dev/shm`，段权限也可能使 Isaac Sim 无法读取由其他 UID 拥有的 SHM 段。
+
+使用 TCP 时，请在启动 Isaac Sim 和 ROS 2 节点前，在各进程的环境中将
+`FASTRTPS_DEFAULT_PROFILES_FILE` 设为对应的服务器或客户端配置文件的绝对路径。
+
+待支持在 Kit 启动前设置环境变量后，插件将通过 `plugin.toml` 的
+`[env]` 表指定 UDP 配置文件。见 [isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)。
 
 ## 来源
 

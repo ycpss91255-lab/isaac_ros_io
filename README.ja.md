@@ -153,11 +153,30 @@ GPU が必要な統合テストの実行方法は [doc/integration/RUNNER.md](do
 - `config/fastdds_tcp_client.xml` — リモートの購読側からサーバーに接続する。
   接続先 `10.2.23.83:42100` は環境固有のため、利用するネットワークに合わせて変更する。
 
-Isaac Sim と通信相手の ROS 2 ノードを起動する前に、各プロセスの環境で
-`export FASTRTPS_DEFAULT_PROFILES_FILE=/absolute/path/to/config/<file>.xml` を実行する。
-Kit 起動前の Isaac Sim の環境設定（`FASTRTPS_DEFAULT_PROFILES_FILE`、
-`LD_LIBRARY_PATH`、`ROS_DISTRO` など）の組み込みは対応待ち。
-[ycpss91255-lab/isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671) を参照。
+同じホスト上の Isaac Sim と ROS 2 コンテナがホストネットワークと
+Fast DDS の既定設定を使うと、どちらの方向にもデータが届きません。
+Fast DDS は共有メモリ（SHM）トランスポートを選びますが、コンテナ間で
+`/dev/shm` は共有されません。`ros2 topic list` にはトピックが表示され、
+どちらもエラーを出力しません（
+[#45](https://github.com/ycpss91255-lab/isaac_ros_io/issues/45) を参照）。
+
+Kit の起動前に、Isaac Sim プロセスの環境変数 `FASTRTPS_DEFAULT_PROFILES_FILE`
+に `config/fastdds.xml` の絶対パスを設定してください。ROS 2 側の設定を変えずに
+UDP で双方向に通信できます。Isaac Sim の起動方法を変更できない場合は、
+ROS 2 側でノードを起動する前にこの環境変数を設定してください。
+
+`--ipc=host` の使用は避けてください。ホストの `/dev/shm` に
+`carb-RStringInternals-*` セグメントが残っていると、Kit の起動に失敗することが
+あります。`/dev/shm` を共有しても、セグメントの権限によっては Isaac Sim が
+別の UID の所有する SHM セグメントを読み取れません。
+
+TCP を使用する場合は、Isaac Sim と ROS 2 ノードを起動する前に、
+各プロセスの環境変数 `FASTRTPS_DEFAULT_PROFILES_FILE` に対応する
+サーバーまたはクライアントのプロファイルの絶対パスを設定してください。
+
+Kit の起動前に環境変数を設定できるようになり次第、プラグインは
+`plugin.toml` の `[env]` テーブルで UDP プロファイルを指定します（
+[isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671) を参照）。
 
 ## 由来
 

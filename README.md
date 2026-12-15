@@ -149,11 +149,29 @@ For GPU integration test instructions, see [doc/integration/RUNNER.md](doc/integ
 - `config/fastdds_tcp_client.xml` — Remote subscriber. Connects to the server.
   Replace the site-specific address `10.2.23.83:42100` for your network.
 
-Set `export FASTRTPS_DEFAULT_PROFILES_FILE=/absolute/path/to/config/<file>.xml`
-in each process's environment before starting Isaac Sim and the ROS 2 nodes on the other side.
-Isaac Sim's pre-Kit environment setup (`FASTRTPS_DEFAULT_PROFILES_FILE`,
-`LD_LIBRARY_PATH`, `ROS_DISTRO`, etc.) is pending
-[ycpss91255-lab/isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671).
+With host networking on the same machine and default Fast DDS settings,
+Isaac Sim and ROS 2 containers exchange no data in either direction. Fast DDS
+selects shared-memory (SHM) transport, but the containers do not share
+`/dev/shm`. Topics still appear in `ros2 topic list`, and neither side logs
+an error. [#45](https://github.com/ycpss91255-lab/isaac_ros_io/issues/45)
+
+Set `FASTRTPS_DEFAULT_PROFILES_FILE` to the absolute path to
+`config/fastdds.xml` in the Isaac Sim process environment before Kit starts.
+This enables UDP communication in both directions with an unmodified ROS 2
+peer. If you cannot change the Isaac Sim launch, set the variable on the ROS 2
+side before starting its nodes.
+
+Avoid `--ipc=host`. Stale `carb-RStringInternals-*` segments in the host's
+`/dev/shm` can abort Kit at startup. Even with shared `/dev/shm`, segment
+permissions can prevent Isaac Sim from reading SHM segments owned by another UID.
+
+For TCP, set `FASTRTPS_DEFAULT_PROFILES_FILE` to the absolute path to the
+corresponding server or client profile in each process's environment before
+starting Isaac Sim and the ROS 2 nodes.
+
+The plugin will set the UDP profile through the `[env]` table in
+`plugin.toml` once pre-Kit environment setup is supported.
+[isaac#671](https://github.com/ycpss91255-lab/isaac/issues/671)
 
 ## Origin
 

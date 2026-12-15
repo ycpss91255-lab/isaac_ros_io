@@ -8,6 +8,7 @@
 
 ```bash
 docker run --rm --gpus all --network host -e ACCEPT_EULA=Y -e PRIVACY_CONSENT=Y \
+  -e FASTRTPS_DEFAULT_PROFILES_FILE=/w/config/fastdds.xml \
   -v "$PWD":/w -w /w --entrypoint /isaac-sim/python.sh nvcr.io/nvidia/isaac-sim:6.2.0.1 \
   test/integration/runner.py --usd robot.usd --robot-prim /World/Robot --engine physx --seconds 10
 ```
@@ -28,6 +29,8 @@ docker run --rm --gpus all --network host -e ACCEPT_EULA=Y -e PRIVACY_CONSENT=Y 
 結束碼為 `0`（成功）、`1`（執行失敗）或 `2`（命令列引數錯誤）。執行結果會在關閉 Kit 前輸出一行 `isaac_ros_io runner: {json}`，其中 `status` 為 `ok` 或 `error`。成功時包含 `sim_time`、`wall_time` 和 `updates`，失敗時包含 `error`。
 
 ## 接收 ROS 2 訊息
+
+同一台主機上使用主機網路的容器若採用 Fast DDS 預設設定，會因未共用 `/dev/shm` 而收不到訊息，且兩端都不會顯示錯誤。只要在模擬端套用上方的 UDP 設定檔，接收端就能直接使用原有的 `ros:humble` 設定。請勿使用 `--ipc=host`。見 [#45](https://github.com/ycpss91255-lab/isaac_ros_io/issues/45)。
 
 在模擬播放期間啟動接收端。兩個容器都使用主機網路，且需使用相同的 `ROS_DOMAIN_ID`。若要指定網域，在兩個 `docker run` 命令中都加入相同的 `-e ROS_DOMAIN_ID=<ID>`。
 

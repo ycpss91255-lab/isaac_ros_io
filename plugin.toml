@@ -7,3 +7,4 @@ entry = "isaac_ros_io:attach"
 kit_args = "--enable isaacsim.ros2.bridge --enable omni.graph"
 
 # Add the [env] table once isaac#433 / isaac#671 are settled.
+# Set FASTRTPS_DEFAULT_PROFILES_FILE to the absolute path to config/fastdds.xml (#45).
